@@ -2,6 +2,11 @@ PYTHON ?= python3
 SAMPLE_PYTHON ?= .venv/bin/python
 EXPERIMENT ?= mscale_fno_100
 
+# Пакет eem: рецепт датасета по умолчанию (см. eem/README.md)
+EEM_OUTPUT ?= data/scattering_100x8
+EEM_ARGS ?= --n-frequencies 100 --n-directions 8
+EEM_COARSE ?= --n-coarse 10 --max-modes 16 --basis-type 2
+
 .PHONY: docker-build docker-up doctor test pipeline status
 docker-build:
 	bash scripts/docker.sh compose build dolfinx-complex
@@ -20,6 +25,26 @@ pipeline:
 
 status:
 	$(PYTHON) scripts/pipeline.py status --experiment $(EXPERIMENT)
+
+.PHONY: eem-plan eem-data eem-multiscale eem-inspect eem-test eem-notebooks
+eem-plan:
+	bash scripts/docker.sh compose exec -T dolfinx-complex python3 -m eem.datasets plan --output $(EEM_OUTPUT) $(EEM_ARGS)
+
+eem-data: docker-up
+	bash scripts/docker.sh compose exec -T -e OMP_NUM_THREADS=2 -e OPENBLAS_NUM_THREADS=2 dolfinx-complex python3 -u -m eem.datasets generate --output $(EEM_OUTPUT) $(EEM_ARGS)
+
+eem-multiscale: docker-up
+	bash scripts/docker.sh compose exec -T -e OMP_NUM_THREADS=2 -e OPENBLAS_NUM_THREADS=2 dolfinx-complex python3 -u -m eem.datasets multiscale --output $(EEM_OUTPUT) $(EEM_COARSE)
+
+eem-inspect:
+	bash scripts/docker.sh compose exec -T dolfinx-complex python3 -m eem.datasets inspect --output $(EEM_OUTPUT)
+
+eem-test: docker-up
+	bash scripts/docker.sh compose exec -T dolfinx-complex python3 -m unittest discover -s eem/tests -v
+
+eem-notebooks: docker-up
+	bash scripts/docker.sh compose exec -T dolfinx-complex python3 -m nbconvert --to notebook --execute --output-dir tmp/eem-notebooks eem/notebooks/fem_check.ipynb
+	bash scripts/docker.sh compose exec -T dolfinx-complex python3 -m nbconvert --to notebook --execute --output-dir tmp/eem-notebooks eem/notebooks/dataset_check.ipynb
 
 .PHONY: sample-data sample-study sample-status
 sample-data: docker-up

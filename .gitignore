@@ -11,3 +11,7 @@ __pycache__/
 tmp/
 .venv/
 experiments/*/pipeline/
+
+# Локально сгенерированные датасеты eem (см. data/README.md)
+/data/*
+!/data/README.md

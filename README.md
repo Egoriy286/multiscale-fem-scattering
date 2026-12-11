@@ -71,6 +71,39 @@ Re и Im восстанавливаются моделью; Abs вычисляе
 
 Это отдельная материальная постановка и ошибка редукции к той же тонкой сетке. [Сохранённый отчёт](gmsfem/results/notebook/report.md), [учебный маршрут с самопроверкой](gmsfem/docs/learning_path.md), [численная ревизия](gmsfem/docs/audit.md).
 
+## eem: пакет «модель + солвер + датасет»
+
+[eem/](eem/README.md) — компактный пакет с собственным API: мелкомасштабная
+модель ([`eem/fem/model.py`](eem/fem/model.py)), solвер с LU-кэшем
+([`eem/fem/solver.py`](eem/fem/solver.py)), GMsFEM-редукция
+([`eem/fem/multiscale.py`](eem/fem/multiscale.py)) и генерация датасетов в
+каталог [`data/`](data/README.md).
+
+```bash
+make docker-up
+make eem-data        # data/scattering_100x8: 100 частот × 8 направлений
+make eem-multiscale  # крупные (GMsFEM) поля в том же каталоге
+make eem-inspect
+make eem-test        # 24 теста: сборка, невязки, эталоны, датасет
+make eem-notebooks   # исполнить ноутбуки самопроверки
+```
+
+Самому проверить результаты в Jupyter:
+[eem/notebooks/fem_check.ipynb](eem/notebooks/fem_check.ipynb) (сетка, поля,
+невязки, независимое решение DOLFINx/PETSc, GMsFEM-базис и сходимость) и
+[eem/notebooks/dataset_check.ipynb](eem/notebooks/dataset_check.ipynb)
+(генерация, split, аудит меток, ошибки крупной редукции). Рисунки —
+`eem.viz`, проверки — `eem.verify` (`verify.run_all` печатает таблицу
+OK/FAIL с числами и допусками).
+
+Сборка матриц и правая часть совпадают с независимой сборкой DOLFINx/UFL до
+`1e-14`; поле на эталонной сетке воспроизводит сохранённый эталон
+`gmsfem/results/notebook/fields.npz` с относительной L2-ошибкой `1.8e-14`, а
+GMsFEM-поля для `n=10/20`, Type 1/2, `M=4/8/16` — до `1e-13`. Генерация
+возобновляемая: поля пишутся по группам частот, `dataset_info.json` появляется
+только после завершения и содержит sha256 всех файлов. Детали и команды:
+[eem/README.md](eem/README.md).
+
 ## Запуск и быстрая проверка
 
 Все команды выполняются из корня репозитория, в одном MPI-процессе.
@@ -130,6 +163,8 @@ FNO и все подробные настройки: [neural README](neural_oper
 | [SUMMARY.md](SUMMARY.md) | Научное и практическое саммари |
 | [Датасеты для агентов](docs/datasets/README.md) | Активные наборы, контрольные суммы и восстановление из Google Drive |
 | [gmsfem/](gmsfem/README.md) | FEM, snapshots, локальный спектр, глобальная проекция, учебные примеры |
+| [eem/](eem/README.md) | Пакет: модель МКЭ, солвер, GMsFEM-редукция, генерация датасетов в `data/` |
+| [data/](data/README.md) | Локальные датасеты решений `eem` (генерируются, не коммитятся) |
 | [neural_operator/](neural_operator/README.md) | Общие данные, три метода, обучение и inference |
 | [templates/](templates/README.md) | Лабораторные 4 и 6: блоки, подсетки и окрестности |
 | [paper/](paper/svd_sno_revision_2026-11-06/README.md) | Статья, рисунки, проверка и воспроизведение |
