@@ -14,7 +14,8 @@
 - [Dataset handoff for agents](docs/datasets/README.md) covers retained datasets, provenance checks, and restoring archives from Google Drive.
 - [Dataset audit](neural_operator/docs/dataset_audit.md): only the retained static-low dataset.
 - [eem package](eem/README.md): FEM model and solver (gmsh reader with physical surfaces), GMsFEM coarse space, dataset generation into `data/`, POD encoder, spectral SNO and encoder-model-decoder training, `eem.viz` figures and `eem.verify` independent DOLFINx/PETSc checks.
-- [eem architecture](eem/architecture.md): layer map, data contracts, POD/SNO formulas, loss, artifacts, extension points.
+- [eem architecture](eem/architecture.md): layer map and data contracts.
+- [eem manual](eem/manual/main.pdf): methodical write-up (LaTeX source in eem/manual/main.tex): Helmholtz problem, P1 FEM, GMsFEM, POD in the mass, spectral neural operators, encoder-model-decoder, numerical results, references.
 - [Self-check notebooks](eem/notebooks): fem_check, dataset_check, sno_check and inference walkthroughs.
 - [Lab templates](templates/README.md): preparatory labs 4 and 6.
 - [Paper](paper/svd_sno_revision_2026-11-06/README.md): current three-method study and reproduction.

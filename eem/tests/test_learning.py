@@ -115,6 +115,17 @@ class SNOTests(unittest.TestCase):
             SpectralNeuralOperator(token_dim=3, length=8, width=4, depth=1, modes=3,
                                    basis="legendre")
 
+    def test_fourier_modes_are_clamped_to_rfft(self):
+        """У rfft length//2+1 частот: modes=length не должен ронять слой."""
+        import torch
+        from eem.sno import SpectralNeuralOperator
+        network = SpectralNeuralOperator(3, 24, width=8, depth=2, modes=24, basis="fourier")
+        tokens = torch.randn(2, 24, 3)
+        self.assertEqual(tuple(network(tokens).shape), (2, 24, 2))
+        conv = [module for module in network.modules()
+                if type(module).__name__ == "SpectralConv1d"][0]
+        self.assertEqual(conv.modes, 13)
+
     def test_chebyshev_matrices_are_inverse(self):
         from eem.sno import chebyshev_matrices
         matrix, inverse = chebyshev_matrices(9)

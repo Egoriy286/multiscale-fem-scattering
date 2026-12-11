@@ -24,8 +24,8 @@ import numpy as np
 
 from .config import DatasetConfig, plan_dataset, recipe_matches, validate_config
 from .loading import ScatteringData, load_dataset
-from ..utils.io import open_memmap, read_json, save_npy, save_npz, sha256, write_json
-from ..utils.splits import group_split
+from ..utils.core import open_memmap, read_json, save_npy, save_npz, sha256, write_json
+from ..utils.core import group_split
 
 __all__ = ["generate_dataset", "generate_multiscale_fields", "DEFAULT_LABEL_FILE"]
 
@@ -158,7 +158,7 @@ def generate_dataset(directory: str | Path, config: DatasetConfig = DatasetConfi
         _report(progress, f"Датасет уже завершён: {root}")
         return load_dataset(root)
 
-    from ..fem.mesh import ensure_mesh
+    from ..fem.readers import ensure_mesh
     from ..fem.model import load_mesh
     from ..fem.solver import HelmholtzSolver
 

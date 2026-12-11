@@ -1,284 +1,57 @@
 # Архитектура пакета `eem`
 
-Документ описывает устройство пакета: слои, контракты данных, формулы POD и
-SNO, сборку «encoder → model → decoder», функцию потерь, артефакты и
-проверки. Код и ноутбуки — источник истины, здесь — карта и обоснования.
+Полное описание с формулами и выводами — методичка
+[`manual/main.pdf`](manual/main.pdf) (исходник [`manual/main.tex`](manual/main.tex)).
+Здесь — карта кода и контракты.
 
 ```
-            ┌─────────────────────────────── eem ───────────────────────────────┐
- данные     │ fem/        datasets/          pod/      sno/       models/       │
- ───────    │ модель МКЭ  рецепт+генерация   POD-базис спектр.    encoder→      │
-            │ солвер      загрузка, split    в массе M  слои (torch) model→decoder│
-            │ GMsFEM      (data/)                                                │
-            └────────────┬──────────────────────────────┬──────────────────────┘
-                         │                              │
-            utils/ (метрики, io, splits, seed, runtime)  viz.py   verify.py
+eem/
+  fem/        readers.py   .msh → массивы (gmsh+physical surfaces, DOLFINx), генерация сеток
+              model.py     P1-комплекс: K, M_n, M_0, S_α, B, rhs, материалы, FineMesh
+              solver.py    HelmholtzSolver: LU-кэш по (материал, k), локальные задачи
+              multiscale.py  GMsFEM: χ, локальный спектр Type 1/2, P, Галёркин
+  datasets/   config.py    DatasetConfig, план, валидация рецепта
+              generation.py  поля МКЭ, крупные поля, resume по битовой карте
+              loading.py   ScatteringData: поля, split, кэш матрицы масс
+  pod/        basis.py     PODBasis в массе M: fit/encode/decode/энергия/усечение
+  sno/        spectral.py  SpectralConv1d, SNOBlock, SpectralNeuralOperator (torch)
+  models/     emd.py       Encoder → SNO → Decoder, PODOperator, обучение, save/load
+              __main__.py  CLI: train | predict | evaluate
+  utils/      core.py      атомарный io, split по группам, seed, окружение
+              metrics.py   относительная комплексная P1 L2-ошибка
+  viz.py      рисунки: среда, поля, ошибки, базис, спектр, сходимость
+  verify.py   независимые проверки: DOLFINx/PETSc-решение, эталоны, аудит меток
 ```
 
-## 1. Слои и ответственность
+Зависимости строго в одну сторону: `utils → fem → datasets → pod → sno → models`.
+`import eem` ленивый: ни DOLFINx, ни gmsh, ни torch не подгружаются.
 
-| Слой | Модуль | Отвечает за | Не делает |
-| --- | --- | --- | --- |
-| Геометрия | `fem/readers.py` | чтение `.msh` через **gmsh** (physical surfaces/curves) или DOLFINx; согласование порядка узлов | не решает задачи |
-| Модель | `fem/model.py` | P1-элемент, материалы, `K, M_n, M_0, S_α, B`, правая часть, крупная сетка | не хранит данные |
-| Солвер | `fem/solver.py` | LU-факторизация по (материал, k), локальные задачи, нормы | не строит базисы |
-| Редукция | `fem/multiscale.py` | функции разбиения `χ`, локальный спектр, пролонгация `P`, Галёркин | не обучается |
-| Данные | `datasets/` | рецепт, план, генерация (возобновляемая), загрузка, split | не строит модели |
-| POD | `pod/` | базис `Φ` в массе `M`, `encode`/`decode`, энергия, усечение | не учит сеть |
-| SNO | `sno/` | спектральные слои и оператор над последовательностью коэффициентов | не знает про поля на сетке |
-| EMD | `models/` | сборка encoder → SNO → decoder, обучение, оценка, сохранение | не трогает FEM |
-| Утилиты | `utils/` | метрики в норме `M`, атомарный ввод-вывод, split, seed, окружение | не импортирует FEM/torch |
-| Визуализация | `viz.py` | материалы, поля, ошибки, базис, спектр, сходимость | не считает |
-| Проверки | `verify.py` | независимые пути (DOLFINx/PETSc, эталоны), аудит меток | не обучает |
+## Контракты
 
-Правило зависимостей: `utils` → `fem` → `pod` → `sno` → `models` → `verify`.
-Обратных импортов нет; `import eem` лениво подгружает подмодули и не тянет ни
-DOLFINx, ни Gmsh, ни PyTorch.
+| Что | Инвариант |
+| --- | --- |
+| метрика | `‖e‖_M/‖u‖_M`, `M` — согласованная P1-матрица масс (одна функция на весь пакет) |
+| POD | `Φ*MΦ = I`, `c = Φ*M(u−mean)`, `‖u−mean−Φc‖²_M = ‖c_true−c‖² + ‖r‖²_M` |
+| запрос | `[k̂, cos θ, sin θ, m_1…m_r]`, `k̂ = (k−μ)/σ` по train |
+| SNO | свёртка диагональна в базисе Чебышёва/Фурье по оси коэффициентов; `modes = rank` по умолчанию |
+| потеря | `mean sqrt((‖c−ĉ‖² + ‖r‖²)/‖u‖²)` — та же величина, что метрика поля |
+| split | по группам (частота или среда), утечка = 0 |
 
-## 2. Данные: постановка и контракты
-
-Задача: `∇·(α∇u_tot) + k² n u_tot = 0`, `u_tot = u_i + u_s`,
-`u_i = exp(i k d·x)`, `∂_ν u_s − i k u_s = 0` на внешней границе.
-Слабая форма (тест сопрягается):
+## Артефакты
 
 ```
-a(u, v) = ∫ α ∇u·∇v̄ − k² ∫ n u v̄ − i k ∮ u v̄ ds
-F(v)   = ∫ (1−α) ∇u_i·∇v̄ + k² ∫ (n−1) u_i v̄
+data/<dataset>/   config.json, etal.msh, geometry.npz, samples.npz, materials.npz,
+                  u_scat.npy, completed.npy, dataset_info.json, multiscale/<spec>/
+data/runs/<run>/  pod.npz, model.pt, operator.json, geometry.npz, metrics.json
 ```
 
-Данные — датасет (`datasets/`): поля `u_s ∈ ℂ^{n×N}` на P1-сетке (`N` узлов),
-материалы по треугольникам (`alpha_cells`, `n_cells`), запросы (`k`, `θ`),
-split по частотам (static) или средам (variable).
+## Инференс
 
-Контракт запроса для модели — вектор признаков
-
-```
-features = [ (k − μ_k)/σ_k,  cos θ,  sin θ,  m_1 … m_r  ]
-```
-
-где `m_j` — первые `r = material_rank` POD-коэффициенты среды (нули, если
-`material_rank = 0`, то есть для фиксированной среды).
-
-Контракт метрики (везде одна и та же):
-
-```
-e(û, u) = sqrt( (û − u)* M (û − u) ) / sqrt( u* M u )
+```python
+operator = eem.models.PODOperator.load("data/runs/sno")
+operator(1.5, 0.7)                       # поле u_s на узлах
+operator.predict_grid(ks, thetas)        # (len(ks), len(thetas), nodes)
+operator.geometry()                      # узлы/треугольники для рисунков
 ```
 
-`M` — согласованная P1-матрица масс. Реализация — `utils/metrics.py`;
-`fem`, `datasets`, `verify` и `models` используют её без дублирования.
-
-## 3. POD: сжатие поля в согласованной массе
-
-Пространство приближения: `u ≈ mean + Φ c`, `Φ ∈ ℂ^{N×r}`,
-`Φ* M Φ = I_r`. Коэффициент `c = Φ* M u`; тогда
-
-```
-‖u − mean − Φ c‖²_M = ‖r‖²_M                                     (1)
-‖u − (mean + Φ c)‖²_M = ‖c_true − c‖² + ‖r‖²_M  ,  c_true = Φ* M u  (2)
-‖u − mean‖²_M = ‖c_true‖² + ‖r‖²_M                                (3)
-```
-
-Формула (2) — основа обучения: ошибка поля **точно** равна ошибке в
-коэффициентах плюс невязка усечения, поэтому FEM-метка и сетка в цикле не
-нужны.
-
-Вычисление (`pod/basis.py`):
-
-1. `mean = mean_i u_i`, `X = u − mean`;
-2. матрица Грама `S = X* M X` (размер `n_samples²`) собирается **блоками** по
-   снимкам: память `O(block·N) + O(n²)`, снимки не материализуются целиком;
-3. `eigh(S) = V Λ V*`, моды `Φ = Xᵀ V Λ^{−1/2}`;
-4. моды с `λ ≤ eps·n·λ_max` отбрасываются (численный нуль), фактический ранг
-   может быть меньше запрошенного; это фиксируется в `basis.rank`;
-5. диагностика: `orthogonal_defect()` (`‖Φ*MΦ − I‖`, норма усечения
-   `sqrt(1 − Σλ/Σλ_total)`, `energy_ratio`.
-
-Хранение: `PODBasis.save → .npz` (среднее, моды, σ, разрежённая `M`).
-
-## 4. SNO: спектральный оператор в пространстве коэффициентов
-
-Модель работает с последовательностью длины `L = max(rank, material_rank)`
-и канала `token_dim = 3 + [material_rank > 0]`.
-
-**Спектральный слой** (`sno/spectral.py::SpectralConv1d`): свёртка,
-диагональная в базисе `B` по оси коэффициентов,
-
-```
-x        → a = B⁻¹ x        (прямое преобразование)
-a_j      → Σ_c w[i, c, j] a_c_j ,  j < modes      (веса, усечение)
-a        → x' = B a         (обратное преобразование)
-```
-
-* `basis = "chebyshev"` — `B[k, j] = T_k(x_j)` в узлах Чебышёва–Гаусса;
-  матрицы `B` и `B⁻¹` точные, `L×L`, хранятся буферами;
-* `basis = "fourier"` — `rfft` по оси коэффициентов, первые `modes`
-  частот с комплексными весами.
-
-Слой `SNOBlock`: `x + σ(LayerNorm(W x + SpectralConv(x)))`.
-Оператор `SpectralNeuralOperator`: `Linear(token_dim → width)`, `depth`
-блоков, `Linear(width → 2)` (вещественная и мнимая части коэффициентов).
-
-Число параметров: `O(token_dim·width + depth·(width²·3 + width²·modes))` —
-линейно по `modes`, а не по `L²`; при `modes = L` слой эквивалентен плотному
-оператору по оси коэффициентов.
-
-### 4.1 Два разных базиса — не путать
-
-| | POD-базис `Φ` | базис Чебышёва/Фурье `B` |
-| --- | --- | --- |
-| где живёт | физическое пространство, `N` узлов сетки | ось индексов коэффициентов, `L = 24` |
-| размер | `18895 × 24` (комплексный) | `24 × 24` (вещественный) |
-| откуда | `fit` по снимкам МКЭ, `Φ* M Φ = I` | формула/`fft`, фиксирован, не обучается |
-| роль | сжатие поля: `u ≈ mean + Φc` | параметризация смешивания `c → c'` внутри слоя |
-| в артефактах | `pod.npz` (mean, modes, σ, M) | матрицы-буферы в `model.pt` |
-
-POD — это и есть сжатие поля, и он присутствует целиком: `basis.rank = 24`,
-`modes.shape = (18895, 24)`, усечение `1.48e-04`, ортогональность `1.1e-10`.
-Базис Чебышёва — не второй POD и не замена ему: это преобразование по оси
-**номеров** POD-мод, унаследованное от идеи спектральных свёрток (в FNO
-Фурье-базис берётся по пространственной координате, здесь — по индексу
-коэффициента).
-
-Важное следствие: индекс POD-моды упорядочен по энергии, а не по
-пространственной частоте, поэтому «усечение по верхним частотам» в этом
-базисе физического смысла не имеет. При `modes = L` преобразование
-невырождено (`B⁻¹B = I`), свёртка не усекается, и слой становится обычным
-плотным смешиванием по 24 слотам — базис выпадает из картины. Поэтому
-**по умолчанию `spectral_modes = None` → `modes = rank`**; `modes < rank`
-остаётся как регуляризатор для больших `rank`.
-
-Абляция (`data/scattering_100x8`, `rank=24`, `width=64`, `depth=4`, 100 эпох,
-`lr=5e-3`, seed 2026):
-
-| `spectral_modes` | параметров | validation | test mean |
-| --- | --- | --- | --- |
-| 1 | 33 934 | 55,09 % | 52,56 % |
-| 6 | 115 854 | 4,87 % | 3,59 % |
-| 12 | 214 158 | 3,43 % | 2,34 % |
-| **24 (= rank, по умолчанию)** | 410 766 | **1,43 %** | **0,90 %** |
-
-При равном бюджете параметров преимущество остаётся у полного базиса:
-`modes=24, width=46` (212 442 параметра) → test 1,05 % против `modes=12,
-width=64` (214 158) → 2,34 %. То есть выигрыш даёт не ёмкость, а именно отказ
-от усечения по индексу моды.
-
-## 5. Encoder → Model → Decoder
-
-```
-(k, θ, m) ──Encoder──▶ токены (B, L, C) ──SNO──▶ токены (B, L, 2)
-          ──Decoder──▶ c ∈ ℂ^{rank} ──POD-декодер (mean + Φc)──▶ u_s(x)
-```
-
-| Компонент | Класс | Параметры / состояние |
-| --- | --- | --- |
-| Encoder | `models.emd.Encoder` | `Linear(C→C)`; токен `j` = `[k̂, cos θ, sin θ, m_j]`; материальные коэффициенты паддингуются до `L` |
-| Model | `sno.SpectralNeuralOperator` | `depth` спектральных блоков, `width`, `modes`, `basis` |
-| Decoder | `models.emd.Decoder` | срез `L → rank` (первые `rank` токенов = коэффициенты POD) |
-| POD-энкодер | `pod.PODBasis.encode` | аналитический, заморожен, `c = Φ* M u` |
-| POD-декодер | `pod.PODBasis.decode` | аналитический, заморожен, `u = mean + Φ c` |
-
-`PODOperator` связывает всё: `fit`, `predict` (он же `operator(k, θ)`),
-`predict_grid`, `coefficients`, `predict_dataset`, `evaluate`,
-`reconstruction_error`, `save`/`load`, `describe`.
-
-Инференс — отдельный шаг и отдельный контур зависимостей: из каталога
-запуска читаются `pod.npz` (среднее, моды, `M`), `model.pt` (веса, конфиг,
-нормализация `k̂`, `m̂`) и `operator.json`; после `import eem.models` в
-процессе нет ни `dolfinx`, ни `gmsh`. Стоимость запроса
-`O(width²·modes·rank)` на сеть плюс `O(rank·N)` на декодирование поля, то есть
-линейно по числу узлов и не зависит от `k`-сетки FEM.
-Обучаемая часть — только `EncoderModelDecoder`; POD считается один раз на
-train и не меняется (это и есть «encoder–model–decoder» без обучения
-автоэнкодера).
-
-## 6. Функция потерь и обучение
-
-Потеря — та же относительная L2-ошибка (формула (2)), усреднённая по
-батчу:
-
-```
-L = mean_i sqrt( (‖c_i − ĉ_i‖² + ‖r_i‖²) / ‖u_i‖² )
-```
-
-`‖r_i‖²` и `‖u_i‖²` считаются один раз при подготовке тензоров
-(`models.emd._prepare`), поэтому шаг обучения — арифметика в `rank`-мерном
-пространстве и не зависит от числа узлов.
-
-По умолчанию `OperatorConfig(rank=24)` → `width=64`, `depth=4`,
-`spectral_modes=24` (без усечения), `learning_rate=5e-3`; итог на
-`data/scattering_100x8` за 150 эпох — test mean **0,553 %** (median 0,459 %,
-p95 1,214 %, max 1,693 %).
-
-Рецепт обучения (`models.emd._train`):
-
-* `Adam(lr, weight_decay)` + `CosineAnnealingLR`, `clip_grad_norm 1.0`;
-* порядок батчей перемешивается генератором с явным seed;
-* метрика выбора эпохи — loss на **validation**; лучшие веса сохраняются;
-* early stopping по `patience`; `set_seed(seed)` фиксирует numpy/torch.
-
-Каждая эпоха добавляет в `history` строку `{epoch, train, validation, lr}`;
-`operator.best` содержит лучшую эпоху и значение.
-
-## 7. Артефакты
-
-```
-data/
-  <dataset>/                      # datasets/
-    config.json                   # рецепт DatasetConfig (включая mesh_backend)
-    etal.msh, etal.mesh_info.json # сетка (physical surfaces!)
-    geometry.npz                  # dof_coords, triangles, cell_tags, etal_circles
-    samples.npz                   # k0, theta, split, medium_id, frequency_id
-    materials.npz                 # alpha/n по узлам и треугольникам (по группам)
-    u_scat.npy                    # (samples, nodes) complex128, метки МКЭ
-    completed.npy                 # битовая карта завершённых групп
-    dataset_info.json             # размеры, split, sha256, диагностика солвера
-    multiscale/<spec>/            # крупные (GMsFEM) поля, spec = n10_t2_m16
-  runs/<run>/                     # models/
-    pod.npz                       # POD-базис (среднее, моды, σ, M)
-    material_pod.npz              # POD среды (если material_rank > 0)
-    model.pt                      # веса + конфиг + normalizer + history
-    operator.json                 # describe(): архитектура, метрики, best
-    geometry.npz                  # узлы/треугольники (карты полей без датасета)
-    predictions.npz               # вывод `python3 -m eem.models predict`
-```
-
-Все записи атомарные (`utils/io.py`): временный файл + `replace`.
-
-## 8. Воспроизводимость и проверка
-
-* seed: `utils/seeding.set_seed` (numpy, torch, PYTHONHASHSEED);
-* `OperatorConfig.to_dict()` попадает в `model.pt` и `operator.json`;
-* независимая проверка физики: `verify.solve_with_dolfinx` собирает те же
-  формы через UFL и решает LU в PETSc (другой путь: сборка + линейная
-  алгебра); совпадение `~1e-14`;
-* сборка матриц сравнивается с DOLFINx (`verify.check_assembly`), правая
-  часть — с UFL-формой (`check_rhs`);
-* эталоны: `gmsfem/results/notebook/fields.npz` (поле и GMsFEM-поля);
-* аудит датасета: `verify.label_audit` пересчитывает метки с нуля (включая
-  независимый путь) и требует побитового совпадения поля `eem`;
-* порядок узлов у читателей разный, поэтому сверки используют перестановку
-  по координатам (`fem/readers.match_nodes`), а не предположение о
-  совпадении нумерации.
-
-## 9. Чтение сетки
-
-| Читатель | Что даёт | Зависимости |
-| --- | --- | --- |
-| `read_gmsh` (по умолчанию) | material tag из **physical surfaces** (dim 2), внешняя граница из **physical curves** (dim 1, теги 11..14), площадь/длина проверяются | только `gmsh` |
-| `read_dolfinx` | то же + объекты DOLFINx; нумерация DOF как в сохранённых артефактах проекта | complex DOLFINx + MPI |
-
-`load_mesh(path, backend="auto" | "gmsh" | "dolfinx")`; `auto` выбирает
-DOLFINx, если он есть, иначе gmsh. Любой треугольник без physical surface —
-ошибка, а не тихий пропуск.
-
-## 10. Расширение
-
-* другой закон дисперсии/граничное условие — `fem/model.py`
-  (`assemble_matrices`, `contrast_rhs`);
-* другой базис сжатия — заменить `pod.PODBasis` на класс с тем же
-  интерфейсом (`fit/encode/decode/nodes/rank/mass`);
-* другая нейросеть — любой `torch.nn.Module` с сигнатурой
-  `(B, L, C) → (B, rank, 2)` вместо `SpectralNeuralOperator`;
-* задачи с переменными средами — `OperatorConfig(material_rank=r)` и
-  датасет в режиме `variable`.
+`python3 -m eem.models predict --run data/runs/sno --k 1.0:2.0:11`.

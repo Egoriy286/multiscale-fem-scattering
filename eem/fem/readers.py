@@ -15,13 +15,17 @@
 
 from __future__ import annotations
 
+import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 
 __all__ = ["GmshReadout", "read_gmsh", "read_dolfinx", "match_nodes", "reorder_vector",
-           "reorder_matrix", "BOUNDARY_TAGS"]
+           "reorder_matrix", "BOUNDARY_TAGS", "build_mesh", "ensure_mesh", "reference_mesh",
+           "MESHES_DIR"]
+
+MESHES_DIR = Path(__file__).resolve().parents[2] / "gmsfem" / "meshes"
 
 
 BOUNDARY_TAGS = (11, 12, 13, 14)
@@ -254,3 +258,37 @@ def reorder_matrix(matrix, permutation: np.ndarray):
     if hasattr(matrix, "tocsc"):
         return matrix.tocsr()[order][:, order]
     return np.asarray(matrix)[order][:, order]
+
+
+# --------------------------------------------------------------------------
+# Генерация сеток: единственный CAD — gmsfem/geo/scattering.geo
+# --------------------------------------------------------------------------
+def build_mesh(output_path: str | Path, *, h: float = 0.04, n_coarse: int = 10,
+               reference: bool = False) -> Path:
+    """Создать (или прочитать из кэша ``.mesh_info.json``) согласованную сетку."""
+    from gmsfem.geometry import generate_mesh
+
+    return generate_mesh(Path(output_path), n_coarse=int(n_coarse), h=float(h),
+                         reference=bool(reference))
+
+
+def reference_mesh(output_path: str | Path | None = None, *, n_coarse: int = 20) -> Path:
+    """Путь к эталонной сетке проекта (или её копия в ``output_path``)."""
+    source = MESHES_DIR / "reference_n20_h0p04.msh"
+    if not source.exists():
+        raise FileNotFoundError(f"Эталонная сетка не найдена: {source}")
+    if output_path is None:
+        return source
+    target = Path(output_path).expanduser().resolve()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if not target.exists():
+        shutil.copyfile(source, target)
+    return target
+
+
+def ensure_mesh(output_path: str | Path, *, h: float = 0.04, n_coarse: int = 10,
+                reference: bool = False) -> Path:
+    """Копия эталона (``reference=True``) либо генерация CAD-сетки с кэшем."""
+    if reference:
+        return reference_mesh(output_path, n_coarse=n_coarse)
+    return build_mesh(output_path, h=h, n_coarse=n_coarse)

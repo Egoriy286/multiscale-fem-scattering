@@ -183,7 +183,7 @@ class FineMesh:
         if (np.any(self.coordinates[self.triangles] < lower[:, None, :] - tolerance)
                 or np.any(self.coordinates[self.triangles] > lower[:, None, :] + height + tolerance)):
             raise ValueError("Мелкая сетка пересекает границы крупных ячеек: "
-                             "постройте её через eem.fem.mesh.build_mesh")
+                             "постройте её через eem.fem.build_mesh")
         membership = index[:, 1] * n_coarse + index[:, 0]
         if len(np.unique(membership)) != n_coarse ** 2:
             raise ValueError("В крупной сетке есть пустые ячейки")

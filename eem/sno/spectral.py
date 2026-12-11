@@ -67,7 +67,9 @@ class SpectralConv1d(nn.Module):
             raise ValueError(f"basis должен быть одним из {BASES}")
         self.width = _positive_int(width, "width")
         self.length = _positive_int(length, "length")
-        self.modes = min(_positive_int(modes, "modes"), self.length)
+        # у rfft только length//2+1 частот: усечение ограничено ими
+        available = self.length // 2 + 1 if basis == "fourier" else self.length
+        self.modes = min(_positive_int(modes, "modes"), available)
         self.basis = basis
         if basis == "chebyshev":
             matrix, inverse = chebyshev_matrices(self.length)
@@ -86,12 +88,13 @@ class SpectralConv1d(nn.Module):
             low = coefficients[:, :, :self.modes]
             mixed[:, :, :self.modes] = torch.einsum("icj,bcj->bij", self.weights, low)
             return torch.einsum("lj,bcj->bcl", self.forward_matrix, mixed)
-        spectrum = torch.fft.rfft(values, dim=-1)
-        kept = spectrum[:, :, :self.modes]
+        # ortho-нормировка: без неё irfft гасит ветвь в 1/L и слоты не смешиваются
+        spectrum = torch.fft.rfft(values, dim=-1, norm="ortho")
         weights = torch.complex(self.weights[..., 0], self.weights[..., 1])
         mixed = torch.zeros_like(spectrum)
-        mixed[:, :, :kept.shape[-1]] = torch.einsum("icj,bcj->bij", weights, kept)
-        return torch.fft.irfft(mixed, n=self.length, dim=-1)
+        mixed[:, :, :self.modes] = torch.einsum("icj,bcj->bij", weights,
+                                                spectrum[:, :, :self.modes])
+        return torch.fft.irfft(mixed, n=self.length, dim=-1, norm="ortho")
 
 
 class SNOBlock(nn.Module):

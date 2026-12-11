@@ -28,20 +28,21 @@
   поля);
 * :mod:`eem.sno` — спектральные слои и спектральный нейрооператор (``torch``);
 * :mod:`eem.models` — сборка ``encoder → model → decoder`` и обучение;
-* :mod:`eem.utils` — общие самописные утилиты (метрики, ввод-вывод, splits,
-  детерминизм, окружение);
+* :mod:`eem.utils` — самописные утилиты: ``core`` (ввод-вывод, split, seed,
+  окружение) и ``metrics`` (единственная метрика пакета);
 * :mod:`eem.viz` — визуализация;
 * :mod:`eem.verify` — независимая проверка (DOLFINx/PETSc, эталоны, аудит).
 
-Архитектура и формулы: ``eem/architecture.md``. Подмодули импортируются
-лениво, поэтому ``import eem`` не тянет DOLFINx, Gmsh или PyTorch.
+Полное изложение с формулами — ``eem/manual/main.pdf`` (``make eem-manual``);
+карта кода — ``eem/architecture.md``. Подмодули импортируются лениво, поэтому
+``import eem`` не тянет DOLFINx, Gmsh или PyTorch.
 """
 
 from __future__ import annotations
 
 import importlib
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 _SUBMODULES = ("fem", "datasets", "pod", "sno", "models", "utils", "viz", "verify")
 

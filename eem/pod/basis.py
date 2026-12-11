@@ -201,7 +201,7 @@ class PODBasis:
     # -- хранение ----------------------------------------------------------
     def save(self, path: str | Path) -> Path:
         """Сохранить базис в ``.npz`` (среднее, моды, σ, масса)."""
-        from ..utils.io import save_npz
+        from ..utils.core import save_npz
         path = Path(path)
         payload = dict(mean=self.mean, modes=self.modes, singular_values=self.singular_values,
                        total_energy=np.asarray(self.total_energy), method=np.asarray(self.method))

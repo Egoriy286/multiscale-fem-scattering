@@ -32,10 +32,10 @@ from torch import nn
 
 from ..pod import PODBasis
 from ..sno.spectral import SpectralNeuralOperator
-from ..utils.io import write_json
+from ..utils.core import write_json
 from ..utils.metrics import mass_norm2, relative_l2
-from ..utils.runtime import pick_device
-from ..utils.seeding import set_seed
+from ..utils.core import pick_device
+from ..utils.core import set_seed
 
 __all__ = ["OperatorGeometry", "load_geometry", "OperatorConfig", "Encoder", "Decoder",
            "EncoderModelDecoder", "PODOperator", "train_operator", "relative_loss"]

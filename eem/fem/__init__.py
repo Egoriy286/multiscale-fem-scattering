@@ -18,7 +18,9 @@
 
 from __future__ import annotations
 
-from .mesh import build_mesh, ensure_mesh, reference_mesh
+from .readers import build_mesh, ensure_mesh, read_dolfinx, read_gmsh, reference_mesh
+from .solver import HelmholtzSolver, LocalMatrices, local_matrices, open_mesh, \
+    residual_norm, solve_dirichlet
 from .model import (
     BACKGROUND_TAG, BOUNDARY_TAGS, MATERIALS, DuffyQuadrature, ElementGeometry,
     FineMatrices, FineMesh, FineScaleProblem, MaterialField, assemble_elements,
@@ -30,19 +32,15 @@ from .multiscale import (
     partition_of_unity, solve_reduced,
 )
 from ..utils.metrics import relative_l2
-from .solver import (
-    HelmholtzSolver, LocalMatrices, local_matrices, open_mesh,
-    residual_norm, solve_dirichlet,
-)
 
 __all__ = [
-    "HelmholtzSolver", "MultiscaleSolver", "FineMesh", "FineMatrices",
-    "FineScaleProblem", "MaterialField", "CoarseSpace", "LocalMatrices",
-    "MATERIALS", "BACKGROUND_TAG", "BOUNDARY_TAGS", "DuffyQuadrature",
-    "ElementGeometry", "assemble_elements", "assemble_matrices", "build_problem",
-    "build_coarse_space", "build_mesh", "coarse_p1_prolongation", "contrast_rhs",
-    "contrast_rhs_ufl", "draw_material", "ensure_mesh", "incident_field",
-    "load_mesh", "local_matrices", "mass_matrix", "material_from_case",
-    "open_mesh", "partition_of_unity", "reference_mesh", "relative_l2",
-    "residual_norm", "solve_dirichlet", "solve_reduced", "verify_against_dolfinx",
+    "HelmholtzSolver", "MultiscaleSolver", "FineMesh", "FineMatrices", "FineScaleProblem",
+    "MaterialField", "CoarseSpace", "LocalMatrices", "MATERIALS", "BACKGROUND_TAG",
+    "BOUNDARY_TAGS", "DuffyQuadrature", "ElementGeometry", "assemble_elements",
+    "assemble_matrices", "build_problem", "build_coarse_space", "build_mesh",
+    "coarse_p1_prolongation", "contrast_rhs", "contrast_rhs_ufl", "draw_material",
+    "ensure_mesh", "incident_field", "load_mesh", "local_matrices", "mass_matrix",
+    "material_from_case", "open_mesh", "partition_of_unity", "read_dolfinx", "read_gmsh",
+    "reference_mesh", "relative_l2", "residual_norm", "solve_dirichlet", "solve_reduced",
+    "verify_against_dolfinx",
 ]

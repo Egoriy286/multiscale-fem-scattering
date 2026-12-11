@@ -1,0 +1,910 @@
+% !LW recipe = latexmk (xelatex)
+% Сборка: latexmk -xelatex main.tex  (или make eem-manual из корня репозитория)
+\documentclass[11pt,a4paper]{article}
+\usepackage{fontspec}
+\setmainfont{cmunrm.otf}[BoldFont=cmunbx.otf,ItalicFont=cmunti.otf,BoldItalicFont=cmunbi.otf]
+\usepackage[english,russian]{babel}
+\usepackage[margin=25mm,top=22mm,bottom=24mm]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs,graphicx,caption,microtype,xcolor}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage[unicode,hidelinks]{hyperref}
+\hypersetup{pdftitle={Рассеяние, МКЭ и нейрооператоры: методическое пособие},
+            pdfauthor={Егорий Монастырёв},
+            pdfkeywords={уравнение Гельмгольца, метод конечных элементов, GMsFEM, POD, спектральный нейрооператор}}
+\captionsetup{font=small,labelfont=bf,labelsep=period}
+\setlength{\parindent}{1.25em}
+\setlength{\parskip}{0pt}
+\setlength{\emergencystretch}{1.5em}
+
+\newcommand{\ii}{\mathrm{i}}
+\newcommand{\dd}{\,\mathrm{d}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\C}{\mathbb{C}}
+\newcommand{\N}{\mathbb{N}}
+\newcommand{\Hh}{\mathsf{H}}
+\newcommand{\T}{\mathsf{T}}
+\newcommand{\norm}[1]{\left\lVert #1\right\rVert}
+\newcommand{\ip}[2]{\langle #1,#2\rangle}
+\DeclareMathOperator{\rank}{rank}
+\DeclareMathOperator*{\argmin}{arg\,min}
+\newtheorem{theorem}{Теорема}[section]
+\newtheorem{lemma}[theorem]{Лемма}
+\theoremstyle{definition}
+\newtheorem{remark}[theorem]{Замечание}
+\newtheorem{definition}[theorem]{Определение}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\footnotesize Рассеяние, МКЭ и нейрооператоры}
+\fancyhead[R]{\footnotesize пакет \texttt{eem}}
+\fancyfoot[C]{\footnotesize\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+
+\begin{document}
+
+% -------------------------------------------------------------------------
+\begin{titlepage}
+\centering
+\vspace*{18mm}
+{\Large Егорий Монастырёв\par}
+\vspace{4mm}
+{\small Московский физико-технический институт\par
+Репозиторий \texttt{multiscale-fem-scattering}\par}
+\vspace{24mm}
+{\Huge\bfseries Рассеяние, МКЭ и нейрооператоры\par}
+\vspace{8mm}
+{\Large Методическое пособие по численному решению уравнения Гельмгольца,\par
+многомасштабной редукции и сжатым спектральным операторам\par}
+\vspace{14mm}
+{\large пакет \texttt{eem}, версия 0.2\par}
+\vfill
+\begin{minipage}{0.86\textwidth}\small
+\textbf{Аннотация.} В пособии разбирается полный путь от краевой задачи для
+двумерного уравнения Гельмгольца с поглощающими граничными условиями до
+оператора, который по волновому числу и направлению падения выдаёт рассеянное
+поле за доли миллисекунды. Изложение повторяет шаг за шагом реализацию пакета
+\texttt{eem}: комплексный метод конечных элементов (МКЭ) на треугольной сетке,
+многомасштабный метод конечных элементов (GMsFEM) как классическая редукция,
+сингулярное разложение (POD) в согласованной массе как редукция данных и
+спектральные нейрооператоры (FNO, SNO) как обучаемое отображение в
+коэффициентах. Каждая формула сопровождается ссылкой на код, а каждое численное
+утверждение — на сохранённый артефакт репозитория.
+\end{minipage}
+\vspace{10mm}
+\par
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% -------------------------------------------------------------------------
+\section{Введение}
+
+Задача рассеяния звуковой или электромагнитной волны средой с включениями
+возникает при акустическом зондировании, дефектоскопии и сейсмике. В
+двумерной постановке нужно для набора волновых чисел $k$ и направлений
+падения $\theta$ найти решённое поле в области с кусочно-постоянными
+коэффициентами. Прямое решение МКЭ на мелкой сетке точное, но дорогое:
+каждая новая пара $(k,\theta)$ требует новой сборки и новой факторизации
+комплексной матрицы.
+
+Пособие описывает три способа ускорить эту процедуру и сравнивает их на
+одном датасете:
+
+\begin{enumerate}[itemsep=1pt]
+\item \textbf{GMsFEM} — многомасштабная редукция: базис строится из локальных
+спектральных задач на крупных ячейках, размерность системы падает с $1{,}9\cdot10^4$
+до $1{,}6\cdot10^3$ (раздел~\ref{sec:gmsfem});
+\item \textbf{POD в массе} — сжатие полей до 24 коэффициентов с явной
+гарантией на ошибку усечения (раздел~\ref{sec:pod});
+\item \textbf{спектральный нейрооператор} — обучаемое отображение
+$(k,\theta)\mapsto$ коэффициенты POD, работающее без МКЭ вообще
+(разделы~\ref{sec:sno} и \ref{sec:emd}).
+\end{enumerate}
+
+Изложение следует коду: разделы соответствуют модулям пакета, а
+приложение~\ref{app:commands} содержит карту файлов.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[node distance=6mm, every node/.style={font=\small},
+  box/.style={draw, rounded corners=2pt, align=center, inner sep=3pt, minimum height=9mm},
+  arr/.style={-{Latex[length=1.6mm]}}]
+\node[box] (geo) {геометрия, среда\\[-1mm]{\scriptsize $\alpha$, $n$}};
+\node[box, right=of geo] (fem) {МКЭ P1\\[-1mm]{\scriptsize $A(k)u=b(k)$, $N=18\,895$}};
+\node[box, right=of fem] (data) {датасет\\[-1mm]{\scriptsize 800 полей}};
+\node[box, right=of data] (pod) {POD в массе $M$\\[-1mm]{\scriptsize $u\mapsto c\in\C^{24}$}};
+\node[box, right=of pod] (sno) {SNO\\[-1mm]{\scriptsize $(k,\theta)\mapsto\hat c$}};
+\node[box, below=10mm of fem] (gms) {GMsFEM\\[-1mm]{\scriptsize $Pu_c$, $N_c=1\,600$}};
+\node[box, below=10mm of sno] (dec) {декодер POD\\[-1mm]{\scriptsize $\hat c\mapsto\hat u_h$}};
+\draw[arr] (geo) -- (fem);
+\draw[arr] (fem) -- (data);
+\draw[arr] (data) -- (pod);
+\draw[arr] (pod) -- (sno);
+\draw[arr] (fem) -- node[right, font=\scriptsize] {среда} (gms);
+\draw[arr] (sno) -- (dec);
+\draw[arr] (gms) -- (dec);
+\end{tikzpicture}
+\caption{Схема эксперимента. МКЭ даёт метки и матрицу масс; POD сжимает поле
+до 24 коэффициентов; SNO обучается на парах $(k,\theta)\mapsto c$; декодер
+возвращает поле. GMsFEM решает ту же задачу на крупном базисе и служит
+независимой классической редукцией для сравнения.}\label{fig:pipeline}
+\end{figure} Все численные значения
+получены запуском из приложения~\ref{app:commands} и сохранены в файле
+\texttt{summary.json} каталога \texttt{eem/manual/figures}.
+
+% -------------------------------------------------------------------------
+\section{Постановка задачи}\label{sec:problem}
+
+\subsection{Уравнение Гельмгольца в неоднородной среде}
+
+Пусть $\Omega=(-2,2)^2\subset\R^2$, $\Gamma=\partial\Omega$. Среда описывается
+кусочно-постоянными функциями $\alpha$ (обратная плотность) и $n$
+(коэффициент преломления). Включения — 24 круга радиуса
+$r\sim0{,}1$ с центрами в квадрате $[-1,1]^2$ (рисунок~\ref{fig:material}).
+Полное поле $u_{\rm tot}$ удовлетворяет
+
+\begin{equation}\label{eq:helmholtz}
+\nabla\cdot\bigl(\alpha\,\nabla u_{\rm tot}\bigr)+k^2 n\,u_{\rm tot}=0
+\quad\text{в }\Omega .
+\end{equation}
+
+Поле раскладывается на падающую плоскую волну и рассеянное поле,
+\begin{equation}\label{eq:split}
+u_{\rm tot}=u_i+u_s,\qquad u_i(\mathbf{x})=e^{\ii k\mathbf{d}\cdot\mathbf{x}},
+\quad \mathbf{d}=(\cos\theta,\sin\theta).
+\end{equation}
+
+\subsection{Условие на внешней границе}
+
+Чтобы ограничить область, на $\Gamma$ ставится поглощающее граничное условие
+первого порядка (условие Зоммерфельда--Зеннека, вывод и анализ — в работах
+Энквиста и Мажды~\cite{engquist1977}):
+\begin{equation}\label{eq:abc}
+\partial_{\boldsymbol\nu}u_s-\ii k\,u_s=0\quad\text{на }\Gamma,
+\end{equation}
+где $\boldsymbol\nu$ — внешняя нормаль. Оно не отражает только волны,
+падающие по нормали; при наклонном падении остаётся отражение порядка
+$O(k^{-1})$. Для контрольного эксперимента это приемлемо, поскольку
+сравнение с эталоном ведётся в одной и той же дискретизации.
+
+\subsection{Постановка для рассеянного поля через контраст}
+
+Вычитать $u_i$ из уравнения невыгодно: тогда правая часть становится
+ненулевой во всей области. Вместо этого уравнение~\eqref{eq:helmholtz}
+переписывается через отклонение коэффициентов от вакуума:
+$\tilde\alpha=\alpha-1$, $\tilde n=n-1$. Эти функции отличны от нуля только
+на включениях (рисунок~\ref{fig:material}). Слабая постановка: найти
+$u_s\in \Hh^1(\Omega;\C)$ такую, что для всех $v\in\Hh^1(\Omega;\C)$
+\begin{equation}\label{eq:weak}
+\underbrace{\int_\Omega \alpha\nabla u_s\!\cdot\!\overline{\nabla v}\dd x
+-k^2\!\int_\Omega n\,u_s\overline{v}\dd x
+-\ii k\!\int_\Gamma u_s\overline{v}\dd s}_{a(u_s,v)}
+=
+\underbrace{\int_\Omega \tilde\alpha\,\nabla u_i\!\cdot\!\overline{\nabla v}\dd x
++k^2\!\int_\Omega \tilde n\,u_i\overline{v}\dd x}_{F(v)} .
+\end{equation}
+
+Форма $a$ линейна по $u_s$ и полуторалинейна (сопряжение во втором
+аргументе), поэтому дискретная матрица комплексно-симметрична, но не
+эрмитова: из-за мнимого граничного члена $\ii kB$ она необратимо-диссипативна,
+что и обеспечивает единственность решения дискретной задачи.
+
+\begin{remark}
+Формула~\eqref{eq:weak} — точный эквивалент «рассеянной» постановки; правая
+часть $F$ считается только по включениям, что вдвое-втрое дешевле, чем
+интегрирование по всей области. В коде это функции
+\texttt{contrast\_rhs} и \texttt{contrast\_rhs\_ufl} (\texttt{eem/fem/model.py}).
+\end{remark}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.47\textwidth]{figures/material.pdf}\hfill
+\includegraphics[width=0.47\textwidth]{figures/coarse_grid.pdf}
+\caption{Слева: среда — 24 круговых включения ($\alpha$, $n$ скачком меняются
+на границе кругов). Справа: разбиение на $10\times10$ крупных ячеек для
+GMsFEM; рёбра крупной сетки входят в геометрию, поэтому мелкая сетка с ней
+согласована.}\label{fig:material}
+\end{figure}
+
+% -------------------------------------------------------------------------
+\section{Комплексный МКЭ на треугольной сетке}\label{sec:fem}
+
+\subsection{Пространство и дискретная система}
+
+Триангуляция $\mathcal T_h$ области $\Omega$ имеет $N=18\,895$ узлов и
+$37\,388$ треугольников. Пространство $V_h\subset\Hh^1$ состоит из
+непрерывных функций, линейных на каждом треугольнике, а базис
+$\{\varphi_1,\dots,\varphi_N\}$ — стандартный «шапки»: $\varphi_j(\mathbf
+x_i)=\delta_{ij}$. Приближение ищется в виде
+$u_h=\sum_j u_j\varphi_j$, $u_j\in\C$; тогда~\eqref{eq:weak} эквивалентна
+системе
+\begin{equation}\label{eq:system}
+A(k)\,u=b(k),\qquad
+A(k)=\alpha K-k^2 nM_n-\ii k B,\qquad
+b=\tilde\alpha\,r_i+k^2\tilde n\,m_i ,
+\end{equation}
+где матрицы определяются равенствами
+\begin{equation}\label{eq:matrices}
+K_{ij}=\int_\Omega\nabla\varphi_j\!\cdot\!\overline{\nabla\varphi_i}\dd x,\quad
+(M_n)_{ij}=\int_\Omega n\,\varphi_j\overline{\varphi_i}\dd x,\quad
+B_{ij}=\int_\Gamma\varphi_j\overline{\varphi_i}\dd s ,
+\end{equation}
+а $r_i, m_i$ — проекции градиента и следа падающей волны. В коде эти
+матрицы собираются один раз на среду (\texttt{assemble\_matrices}) и затем
+переиспользуются при всех $k$: от частоты зависит только их линейная
+комбинация.
+
+\subsection{Согласованная матрица масс как физическая норма}
+
+Помимо $M_n$ используется согласованная матрица масс вакуума
+\begin{equation}\label{eq:mass}
+M_{ij}=\int_\Omega\varphi_j\overline{\varphi_i}\dd x ,
+\end{equation}
+задающая дискретный аналог нормы $\Hh^0$ (аналог $L^2$):
+\begin{equation}\label{eq:norm}
+\norm{u_h}_{M}^2=u^{*}Mu\quad\text{(в коде: }\texttt{mass\_norm2}\text{)} .
+\end{equation}
+Именно эта норма, а не евклидова норма коэффициентов, используется во всех
+метриках пособия:
+\begin{equation}\label{eq:relative}
+\varepsilon(\hat u,u)=\frac{\norm{\hat u-u}_M}{\norm{u}_M}
+=\frac{\sqrt{(\hat u-u)^{*}M(\hat u-u)}}{\sqrt{u^{*}Mu}} .
+\end{equation}
+Различие существенно: евклидова норма узловых значений весит краевые узлы с
+той же силой, что и внутренние, тогда как узел на границе отвечает за вдвое
+меньшую площадь.
+
+\begin{remark}
+Схема МКЭ для уравнения Гельмгольца — это вариационная схема: базисные
+функции, квадратурные формулы и условия на границе выбираются так, чтобы
+дискретная задача наследовала свойства непрерывной. Устойчивость и
+дисперсионный анализ такой схемы разобраны в работах Иленбурга и
+Бабички~\cite{ihlenburg1995,ihlenburg1998}, общая теория вариационных схем —
+у Эрна и Гермона~\cite{ern2004}, а разностные схемы и их устойчивость (тот же
+круг идей, но для сеточных задач) — в книге Самарского~\cite{samarskii1989}.
+\end{remark}
+
+\subsection{Сборка элементных матриц}
+
+На треугольнике $T$ с вершинами $\mathbf x_1,\mathbf x_2,\mathbf x_3$
+базисные функции аффинны: $\varphi_j(\mathbf x)=\beta_j+\mathbf g_j\cdot\mathbf x$.
+Матрица Якоби отображения с эталонного треугольника равна $J=[\mathbf
+x_2-\mathbf x_1,\ \mathbf x_3-\mathbf x_1]$. Тогда
+\begin{equation}\label{eq:element}
+K^T_{ij}=|T|\,(\mathbf g_j\cdot\mathbf g_i),\qquad
+M^T_{ij}=|T|\,\frac{1+\delta_{ij}}{12},\qquad
+B^T_{ij}=|\partial T\cap\Gamma|\,\frac{1+\delta_{ij}}{6},
+\end{equation}
+где градиенты в барицентрических координатах вычисляются через обратную
+матрицу $J^{-1}$. Квадратура точна для подынтегральных многочленов степени
+2, поэтому~\eqref{eq:element} не содержит ошибки интегрирования —
+это проверяется тестом воспроизведения (раздел~\ref{sec:verify}).
+
+Сборка — единственное место, где нужна геометрия: далее работают только
+разрежённые матрицы. Элементные вклады суммируются через
+\texttt{numpy.bincount}-подобную схему (\texttt{assemble\_elements}),
+без циклов по треугольникам в Python.
+
+\subsection{Солвер и повторное использование факторизации}
+
+Для каждой среды и каждого $k$ матрица $A(k)$ факторизуется LU
+(SciPy \texttt{splu}), а результат кэшируется по ключу
+«среда + $k$» (\texttt{HelmholtzSolver}). Правая часть $b$ зависит от
+$\theta$, поэтому одно и то же разложение обслуживает все 8 направлений.
+Многократное решение с уже готовым LU — операция порядка $O(N\log N)$ на
+разрежённой структуре.
+
+Контроль качества: относительная невязка $\norm{Au-b}/\norm{b}$ равна
+$2\cdot10^{-13}$ на эталонных задачах; независимое решение той же системы
+через DOLFINx/PETSc совпадает с решением пакета с точностью
+$8\cdot10^{-14}$ (раздел~\ref{sec:verify}).
+
+\subsection{Погрешность дискретизации и pollution}
+
+Ошибка МКЭ для уравнения Гельмгольца распадается на две части~\cite{ihlenburg1995,ihlenburg1998}:
+аппроксимационную, убывающую как $O((kh)^p)$, и \emph{pollution},
+растущую с волновым числом. Ключевой параметр — число элементов на длину
+волны: $\mathrm{PPW}=2\pi/(kh)$. В нашем датасете $h=0{,}04$, $k\in[1,2]$,
+то есть $kh\in[0{,}04;0{,}08]$ и $\mathrm{PPW}\in[78;157]$: сетка с большим
+запасом разрешает волну, и индекс качества $k^3h^2$ мал. Поэтому
+относительная погрешность численного решения относительно точного на этом
+диапазоне невелика, а все метрики пособия — \emph{относительно} мелкой МКЭ-метки.
+
+\begin{remark}
+Если распространить диапазон до $k=20$ при том же $h$, то $kh=0{,}8$ и
+$\mathrm{PPW}\approx8$, и pollution становится доминирующим: метка перестаёт
+быть «истиной», и сравнение суррогатов теряет смысл. Практическое правило:
+$\mathrm{PPW}\ge10$ — минимум, $20$ — комфорт.
+\end{remark}
+
+% -------------------------------------------------------------------------
+\section{Многомасштабная редукция: GMsFEM}\label{sec:gmsfem}
+
+GMsFEM~\cite{efendiev2013} строит малый базис, приспособленный к среде.
+Квадрат делится на $n_{\rm c}\times n_{\rm c}$ крупных ячеек
+(рисунок~\ref{fig:material} справа), и на каждой крупной вершине $\mathbf
+x_i$ вводится функция разбиения единицы $\chi_i$ — «шапка» на крупной
+сетке. Локальная область $\omega_i=\operatorname{supp}\chi_i$ содержит
+несколько десятков мелких треугольников.
+
+\subsection{Локальные спектральные задачи}
+
+На $\omega_i$ решается обобщённая задача на собственные значения
+\begin{equation}\label{eq:local}
+a_i(\phi,\psi)=\lambda\, s_i(\phi,\psi)\quad\forall\psi\in V_h(\omega_i),
+\end{equation}
+где $a_i$ — билинейная форма задачи на локальной области, $s_i$ — скалярное
+произведение. Различают два варианта:
+\begin{itemize}[itemsep=1pt]
+\item тип~1: $a_i$ — эллиптический оператор $-\nabla\cdot(\alpha\nabla)$,
+$s_i$ — интегрирование по $\omega_i$; базис отвечает за контраст среды;
+\item тип~2: $a_i$ — оператор Гельмгольца из~\eqref{eq:weak} при текущем $k$,
+$s_i$ — только граничный след; базис отвечает за локальное поведение волны.
+Именно этот вариант используется для задач рассеяния~\cite{kalachikova2023}.
+\end{itemize}
+Первые $m$ собственных функций умножаются на $\chi_i$ и объединяются в
+пролонгацию $P\in\R^{N\times N_c}$, $N_c=n_{\rm c}^2m$.
+
+\subsection{Метод Галёркина на крупной сетке}
+
+Решение ищется в подпространстве $\operatorname{span}P$: решается
+$P^{*}A(k)P\,u_c=P^{*}b$, а поле восстанавливается как $u_h=Pu_c$.
+Размерность падает с $18\,895$ до $1\,600$ ($n_{\rm c}=10$, $m=16$), то
+есть в 12 раз. Ошибка на общем тестовом наборе из раздела~\ref{sec:results}:
+\begin{center}
+\begin{tabular}{lcc}
+\toprule
+Метод & неизвестных & $\varepsilon$, среднее (test)\\
+\midrule
+мелкий МКЭ (эталон) & $18\,895$ & $0$ \\
+GMsFEM, тип~2, $n_{\rm c}=10$, $m=16$ & $1\,600$ & $2{,}51\%$ \\
+сжатие POD, $r=24$ & $24$ & $0{,}015\%$ \\
+SNO на коэффициентах POD & $24$ & $0{,}553\%$\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+GMsFEM — «физическая» редукция: базис вычисляется из той же задачи без
+данных и без обучения, но и без вектора параметров — он не переносится на
+новую частоту, не переобучается и не интерполирует по $\theta$. POD
+дешевле по размерности, потому что использует структуру \emph{набора}
+решений, а не структуру оператора.
+
+% -------------------------------------------------------------------------
+\section{POD-сжатие в согласованной массе}\label{sec:pod}
+
+\subsection{Метод снимков в скалярном произведении $M$}
+
+Пусть $\{u_1,\dots,u_{n}\}\subset\C^{N}$ — снимки (решения МКЭ на train),
+$\bar u$ — их среднее, $X=(u_1-\bar u,\dots,u_n-\bar u)^{\T}$ — матрица
+$n\times N$. Ищем ортонормированный в $\ip{a}{b}_M=a^{*}Mb$ базис
+$\Phi=(\phi_1,\dots,\phi_r)$, минимизирующий суммарную ошибку проекции
+(метод Sirovich~\cite{sirovich1987}; его связь с SVD — в~\cite{halko2011}).
+
+Подстановка $\phi=\sum_i \beta_i(u_i-\bar u)$ в условие стационарности даёт
+обобщённую задачу размера $n\times n$:
+\begin{equation}\label{eq:gram}
+S=XMX^{*}\in\C^{n\times n},\qquad
+S v_j=\sigma_j^2 v_j,\qquad
+\phi_j=\frac{1}{\sigma_j}X^{\T}v_j .
+\end{equation}
+Ортонормальность проверяется напрямую:
+$\Phi^{*}M\Phi=\Lambda^{-1/2}V^{*}XMX^{*}V\Lambda^{-1/2}=I$. В коде
+(\texttt{PODBasis.fit}) задача~\eqref{eq:gram} решается как
+\texttt{numpy.linalg.eigh} по блокам: для 536 снимков матрица $S$ имеет
+размер $536\times536$ и строится за $O(n^2N)$ операций без материализации
+всей $N\times n$ матрицы мод «в лоб».
+
+\subsection{Энкодер и декодер}
+
+Сжатие задаётся двумя аналитическими (не обучаемыми) отображениями:
+\begin{equation}\label{eq:pod-encode}
+\Hh:\C^N\to\C^r,\quad
+\Hh(u)=\Phi^{*}M(u-\bar u)=c,
+\qquad
+\Hh^{-1}(c)=\bar u+\Phi c .
+\end{equation}
+Стоимость: $O(Nr)$ памяти на хранение $\Phi$ и $O(Nr)$ операций на
+кодирование/декодирование. Для $N=18\,895$, $r=24$ это $453$ тысячи
+комплексных чисел — около 7 МБ.
+
+\subsection{Тождество ошибок}\label{sec:pod-identity}
+
+\begin{theorem}\label{thm:identity}
+Пусть $\Phi$ построен по~\eqref{eq:gram}, $c=\Phi^{*}M(u-\bar u)$ и
+$r_{\perp}=u-\bar u-\Phi c$. Тогда
+\begin{equation}\label{eq:identity}
+\norm{u-\bar u-\Phi \hat c}_M^2
+=\norm{c-\hat c}^2+\norm{r_\perp}_M^2 ,
+\qquad
+\norm{u-\bar u}_M^2=\norm{c}^2+\norm{r_\perp}_M^2 .
+\end{equation}
+\end{theorem}
+
+\noindent\emph{Доказательство.} По построению $\Phi^{*}M r_\perp=0$ и
+$\Phi^{*}M\Phi=I$. Раскрывая
+$\norm{\Phi(c-\hat c)+r_\perp}_M^2=(c-\hat c)^{*}\Phi^{*}M\Phi(c-\hat c)
++2\operatorname{Re}(c-\hat c)^{*}\Phi^{*}Mr_\perp+\norm{r_\perp}_M^2$,
+получаем первое равенство; второе — частный случай $\hat c=0$. $\square$
+
+Теорема~\ref{thm:identity} — центральный аргумент пособия: ошибка поля в
+физической норме \emph{точно} равна ошибке в коэффициентах плюс невязка
+усечения. Отсюда
+\begin{equation}\label{eq:relative-pod}
+\varepsilon(\hat u,u)=\frac{\norm{\hat u-u}_M}{\norm{u}_M}
+\Longrightarrow
+\varepsilon = \sqrt{\frac{\norm{c-\hat c}^2+\norm{r_\perp}_M^2}{\norm{u}_M^2}} .
+\end{equation}
+Обучение сети сводится к регрессии в $\C^r$ и не требует ни разу обойти
+сетку: выход сети сравнивается с $c$, а второй член ~\eqref{eq:relative-pod}
+и норма $\norm{u}_M$ считаются один раз при подготовке данных.
+
+\subsection{Спектр и ранг}
+
+На рисунке~\ref{fig:pod} показаны сингулярные значения $S$ и ошибка
+проекции на тесте как функция ранга. Спектр резко падает: первые три моды
+(типа «падающей волны», «диполя включений», «квадруполя») дают 99\% энергии,
+далее — длинный медленный хвост.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.49\textwidth]{figures/pod.pdf}
+\caption{Слева: сингулярные значения $S$ по train. Справа: ошибка проекции
+на тестовые поля и невязка усечения как функции ранга; обе кривые убывают
+монотонно, ошибка проекции всегда выше невязки, так как тестовые поля не
+участвовали в построении базиса.}\label{fig:pod}
+\end{figure}
+
+\begin{center}
+\begin{tabular}{cccc}
+\toprule
+$r$ & доля энергии & невязка усечения & ошибка проекции (test, среднее)\\
+\midrule
+4  & $0{,}98613$ & $1{,}18\cdot10^{-1}$ & $9{,}37\cdot10^{-2}$\\
+8  & $0{,}99983$ & $1{,}30\cdot10^{-2}$ & $1{,}02\cdot10^{-2}$\\
+16 & $0{,}9999984$ & $1{,}28\cdot10^{-3}$ & $1{,}03\cdot10^{-3}$\\
+24 & $0{,}99999998$ & $1{,}48\cdot10^{-4}$ & $1{,}11\cdot10^{-4}$\\
+32 & $0{,}9999999999$ & $3{,}65\cdot10^{-5}$ & $3{,}02\cdot10^{-5}$\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Формы мод (рисунок~\ref{fig:modes}) качественно объясняют быстрое падение
+спектра: первая мода — гладкая часть (падающая волна плюс среднее поле),
+вторая и третья — дипольные и квадрупольные отклики включений. Моды с
+номерами около 20 отвечают за мелкие детали теней и требуют высокого
+разрешения.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/modes.pdf}
+\caption{Первые четыре моды $\Phi$ (вещественная часть) на той же сетке.
+Каждая мода ортонормирована в массе: $\ip{\phi_i}{\phi_j}_M=\delta_{ij}$.}\label{fig:modes}
+\end{figure}
+
+Выбор $r=24$ — компромисс между размерностью входного вектора сети и
+невязкой: ниже $1{,}5\cdot10^{-4}$ опускаться нет смысла, если сеть и так
+ошибается на уровне $5\cdot10^{-3}$.
+
+% -------------------------------------------------------------------------
+\section{Спектральные нейрооператоры}\label{sec:sno}
+
+\subsection{От FNO к SNO}
+
+Нейрооператор приближает отображение между функциями через интегральный
+оператор с ядром сдвига:
+\begin{equation}\label{eq:kernel}
+(\mathcal Kv)(x)=\int_\Omega\kappa(x-y)v(y)\dd y,\qquad
+\kappa(x-y)=\sum_{j} w_j e^{\ii \omega_j (x-y)} .
+\end{equation}
+В FNO~\cite{li2021} ядро усекается по гармоникам: дискретное преобразование
+Фурье по пространственной координате, умножение первых мод на обучаемые
+матрицы, обратное преобразование. В SNO~\cite{fanaskov2022} вместо
+тригонометрического базиса берётся произвольный ортонормированный базис
+$\{B_j\}$ (Чебышёва, Лежандра, вейвлеты), в котором ядро также диагонально:
+\begin{equation}\label{eq:sno-kernel}
+\mathcal K v=\sum_{j}w_j\,\ip{B_j}{v}\,B_j .
+\end{equation}
+
+\subsection{Базис Чебышёва на оси коэффициентов}
+
+В нашем случае оператор действует не на сетке, а на векторе коэффициентов
+POD длины $L=r=24$. Дискретный базис — полиномы Чебышёва первого рода
+$T_k$, вычисленные в узлах Чебышёва--Гаусса
+$x_j=\cos\!\bigl(\pi(2j+1)/(2L)\bigr)$, $j=0,\dots,L-1$:
+\begin{equation}\label{eq:cheb}
+B_{kj}=\cos\!\Bigl(k\frac{\pi(2j+1)}{2L}\Bigr)=T_k(x_j),\qquad
+k,j=0,\dots,L-1 .
+\end{equation}
+Матрица $B$ неортогональна ($BB^{\T}\neq I$), но невырождена:
+$\det B\neq0$, и обратная матрица вычисляется явно. Поэтому слой реализует
+пару: прямое преобразование $a=B^{-1}x$, умножение на обучаемые веса по
+первым \texttt{modes} индексам, обратное $x'=Ba$:
+\begin{equation}\label{eq:layer}
+x'=B\bigl(W_{[:,:,0:\text{modes}]}\cdot (B^{-1}x)_{0:\text{modes}}\bigr),\qquad
+x''=x'+\sigma\bigl(\text{LN}(W_{\rm loc}x)\bigr) .
+\end{equation}
+Формально слой~\eqref{eq:layer} — спектральная свёртка по оси \emph{номеров
+мод} POD, а не по пространственной координате: кривая обучения такого слоя
+показана на рисунке~\ref{fig:training}.
+
+\subsection{Выбор параметров}\label{sec:modes}
+
+Число параметров спектрального слоя — $O(\text{width}^2\cdot\text{modes})$,
+а не $O(L^2\cdot\text{width}^2)$: этот же приём (низкоранговое представление
+ядер) лежит в основе тензорных разложений~\cite{oseledets2011,oseledets2010}.
+
+При $\text{modes}=L$ преобразование невырождено и не усекает ничего — слой
+эквивалентен плотному смешиванию $L$ коэффициентов. При $\text{modes}<L$
+теряются «высокие» индексы базиса Чебышёва. Однако индекс POD-моды
+упорядочен по энергии, а не по пространственной частоте, поэтому усечение по
+нему не имеет физического смысла и эмпирически вредит
+(таблица~\ref{tab:modes}). Поэтому по умолчанию
+$\texttt{spectral\_modes}=\rank$ (без усечения).
+
+\begin{table}[t]
+\centering
+\caption{Влияние усечения по оси коэффициентов. Датасет
+\texttt{scattering\_100x8}, $r=24$, width $=64$, depth $=4$, 100 эпох,
+$\mathrm{lr}=5\cdot10^{-3}$, seed 2026.}
+\label{tab:modes}
+\begin{tabular}{cccc}
+\toprule
+\texttt{modes} & параметров & validation & test, среднее\\
+\midrule
+1 & $33\,934$ & $55{,}09\%$ & $52{,}56\%$ \\
+6 & $115\,854$ & $4{,}87\%$ & $3{,}59\%$ \\
+12 & $214\,158$ & $3{,}43\%$ & $2{,}34\%$ \\
+24 ($=\rank$) & $410\,766$ & $\mathbf{1{,}43\%}$ & $\mathbf{0{,}90\%}$ \\
+\bottomrule
+\end{tabular}
+
+\smallskip
+Равный бюджет параметров: $(\text{modes}=24,\ \text{width}=46)$ даёт
+$212\,442$ параметра и $1{,}05\%$ на тесте против $2{,}34\%$ у
+$(\text{modes}=12,\ \text{width}=64)$.
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.62\textwidth]{figures/training.pdf}
+\caption{Кривые обучения SNO (потеря в той же относительной норме, что и
+метрика поля). Пунктир — предел, навязанный усечением POD
+($1{,}48\cdot10^{-4}$): сеть подходит к нему на train и останавливается выше
+на validation из-за интерполяции по частоте.}\label{fig:training}
+\end{figure}
+
+% -------------------------------------------------------------------------
+\section{Архитектура encoder $\to$ model $\to$ decoder}\label{sec:emd}
+
+\subsection{Признаки запроса и токенизация}
+
+Запрос — пара $(k,\theta)$ (при переменных средах ещё и среда). Сеть видит
+вектор
+\begin{equation}\label{eq:features}
+\mathbf f=\Bigl[\frac{k-\mu_k}{\sigma_k},\ \cos\theta,\ \sin\theta,\
+m_1,\dots,m_{r_m}\Bigr],
+\end{equation}
+где $m_j$ — коэффициенты POD среды ($r_m=0$ для одной среды). Пара
+$(\cos\theta,\sin\theta)$ вместо самого угла устраняет разрыв при
+$\theta=2\pi$. Признаки разворачиваются в последовательность длины
+$L=\max(r,r_m)$: энкодер повторяет их по «слоту моды» (\texttt{Encoder}),
+спектральный стек смешивает слоты (\texttt{SpectralNeuralOperator}), декодер
+оставляет первые $r$ слотов и переводит их в вещественную и мнимую части
+коэффициентов (\texttt{Decoder}).
+
+\subsection{Функция потерь}
+
+Из теоремы~\ref{thm:identity} потеря и метрика совпадают:
+\begin{equation}\label{eq:loss}
+\mathcal L=\frac1{n}\sum_{i=1}^n
+\sqrt{\frac{\norm{c_i-\hat c_i}^2+\norm{r_{\perp,i}}_M^2}{\norm{u_i}_M^2}} .
+\end{equation}
+Величины $\norm{r_{\perp,i}}_M$ и $\norm{u_i}_M$ не зависят от весов, поэтому
+считаются один раз (\texttt{\_prepare}) и хранятся рядом с тензорами
+коэффициентов. Шаг обучения не зависит от $N$: считаются только векторы
+длины $r$.
+
+\subsection{Обучение}
+
+Оптимизатор Adam с косинусным расписанием, weight decay $10^{-5}$, клиппинг
+нормы градиента 1{,}0, пакет 32. Эпоха выбирается по validation, веса лучшей
+эпохи восстанавливаются, сработавший patience — 60 эпох без улучшения.
+Детерминизм: единый seed для \texttt{numpy} и \texttt{torch}
+(\texttt{set\_seed}), перемешивание — генератором с явным seed.
+
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+Параметр & Значение\\
+\midrule
+ранг POD $r$ & 24 \\
+токенов $L$ & 24 \\
+каналов признаков & 3 \\
+ширина & 64 \\
+глубина (спектральных блоков) & 4 \\
+\texttt{modes} & 24 (без усечения) \\
+обучаемых параметров & 410\,766 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Число параметров сети в 46 раз меньше числа неизвестных МКЭ, а само поле
+представляется 24 числами. Это и есть выигрыш по сравнению с GMsFEM:
+$18\,895\to24$ против $18\,895\to1\,600$.
+
+% -------------------------------------------------------------------------
+\section{Численные результаты}\label{sec:results}
+
+\subsection{Данные и разбиение}
+
+Датасет: \texttt{data/scattering\_100x8} — 100 частот $k\in[1,2]$ по
+8 направлений $\theta\in[0,2\pi)$, $800$ полей, $18\,895$ узлов. Разбиение
+по частотам (целая частота целиком в одном split), поэтому тестовые частоты
+между обучающими: 536/136/128 полей (67/17/16\%). Утечки нет
+(\texttt{group\_leakage}$=0$).
+
+\subsection{Точность и сравнение}
+
+\begin{center}
+\begin{tabular}{lcccc}
+\toprule
+Модель & среднее & медиана & p95 & максимум\\
+\midrule
+SNO + POD(24), train & $0{,}435\%$ & $0{,}404\%$ & $0{,}736\%$ & $2{,}611\%$\\
+SNO + POD(24), validation & $0{,}879\%$ & $0{,}504\%$ & $3{,}482\%$ & $4{,}314\%$\\
+SNO + POD(24), test & $\mathbf{0{,}553\%}$ & $0{,}459\%$ & $1{,}214\%$ & $1{,}693\%$\\
+\midrule
+GMsFEM тип~2, $10\times10$, $m=16$, test & $2{,}51\%$ & --- & --- & $4{,}92\%$\\
+POD-усечение при $r=24$ & $0{,}015\%$ & --- & --- & ---\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Тестовая ошибка вдвое-втрое выше обучающей, что ожидаемо: $k$ на тесте
+интерполируется, но направления $\theta$ попадают в новые комбинации.
+Валидация хуже теста из-за меньшего объёма (136 против 128 полей) и
+попадания крайних частот.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/field.pdf}
+\caption{Слева: МКЭ-метка, справа: предсказание SNO; искажённая
+волна воспроизводится вместе с теневой зоной за включениями. Относительная
+ошибка этого поля — $0{,}87\%$. Карта поточечной ошибки — на
+рисунке~\ref{fig:error} слева.}\label{fig:field}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.45\textwidth]{figures/error_map.pdf}\hfill
+\includegraphics[width=0.5\textwidth]{figures/errors_split.pdf}
+\caption{Слева: карта поточечной ошибки того же поля (в долях
+$\max|u_{\rm МКЭ}|$). Справа: распределение относительной ошибки по split.}\label{fig:error}
+\end{figure}
+
+\subsection{Зависимость от частоты и направления}
+
+Карта $\max|u_s|(k,\theta)$ (рисунок~\ref{fig:amplitude}) показывает, что
+амплитуда растёт с частотой (резонансное усиление поля в окрестности
+включений) и слабо зависит от направления при малых $k$. Сеть обучена на
+сетке 100 частот $\times$ 8 направлений и воспроизводит эту зависимость
+между узлами обучающей сетки.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.62\textwidth]{figures/amplitude.pdf}
+\caption{Амплитуда рассеянного поля, предсказанная SNO на сетке
+$21\times16$ запросов: $\max|u_s|$ как функция $k$ и $\theta$. Стоимость
+такой карты — $0{,}05$~с.}\label{fig:amplitude}
+\end{figure}
+
+\subsection{Стоимость}
+
+\begin{center}
+\begin{tabular}{lcc}
+\toprule
+Операция & время & размер задачи\\
+\midrule
+POD.fit (536 снимков, $r=24$) & $1{,}14$~с & $536\times18\,895$\\
+evaluate test (128 полей) & $0{,}08$~с & $128\times18\,895$\\
+SNO, одно поле & $0{,}31$~мс & $18\,895$ узлов\\
+\texttt{predict\_grid}, 168 полей & $0{,}05$~с & $168\times18\,895$\\
+МКЭ, сборка + LU для нового $k$ & $\approx0{,}6$~с & $18\,895$ неизвестных\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Ускорение против МКЭ на новом запросе — порядка $10^3$: сеть заменяет
+сборку, факторизацию и решение одной матрично-векторной операцией малого
+размера плюс умножением $N\times r$.
+
+% -------------------------------------------------------------------------
+\section{Проверка и воспроизводимость}\label{sec:verify}
+
+Физика и арифметика проверяются независимыми путями
+(\texttt{eem/verify.py}, \texttt{eem/tests}):
+\begin{itemize}[itemsep=1pt]
+\item элементная сборка против DOLFINx: относительное расхождение
+$6\cdot10^{-15}$ для $K,M_n,M_0,S_\alpha,B$;
+\item правая часть против UFL-формы: $4\cdot10^{-15}$;
+\item решение системы через SciPy LU против PETSc: $8\cdot10^{-14}$;
+\item невязка мелкого решения: $2\cdot10^{-13}$;
+\item поле, посчитанное пакетом, против сохранённого независимого эталона
+(\texttt{fields.npz} из \texttt{gmsfem}): $2\cdot10^{-14}$;
+\item GMsFEM против сохранённых крупных полей: $\le2\cdot10^{-12}$;
+\item порядок узлов у читателей \texttt{gmsh} и DOLFINx различен, поэтому
+сверки переставляют массивы по координатам (\texttt{match\_nodes}); оба
+пути дают одинаковые матрицы и одинаковое решение;
+\item аудит меток датасета пересчитывает поля с нуля и требует побитового
+совпадения.
+\end{itemize}
+Итого 45 тестов; время прогона — около 20~с.
+
+% -------------------------------------------------------------------------
+\section{Ограничения и направления развития}
+
+\begin{enumerate}[itemsep=2pt]
+\item \textbf{Одна среда.} В основном эксперименте геометрия и материал
+закреплены, варьируются только $(k,\theta)$. Это интерполяция по параметрам
+волны, а не обобщение на новые среды. Для переменных сред архитектура уже
+поддерживает \texttt{material\_rank}: среда сжимается POD, её коэффициенты
+попадают в признаки~\eqref{eq:features}; обучение и оценка — на наборах с
+непересекающимися средами.
+\item \textbf{Диапазон частот.} При росте $k$ до $10\ldots20$ и том же $h$
+растёт pollution, метка перестаёт быть точной, а ранг POD, нужный для
+заданной точности, увеличивается. Практично: повышать $h^{-1}$
+пропорционально $k$ и проверять ранг заново.
+\item \textbf{Условие~\eqref{eq:abc}.} Поглощающее условие первого порядка
+даёт отражение от искусственной границы. Для количественных сравнений с
+аналитикой нужен PML или условия высокого порядка.
+\item \textbf{Что даёт спектральность.} При \texttt{modes}$=\rank$ слой
+эквивалентен плотному смешиванию коэффициентов; выигрыш от базиса возникает
+при усечении или при перестановке мод по пространственной частоте
+(например, по спектру эллиптической задачи, как в GMsFEM-порядке).
+\item \textbf{Более широкие выходы.} Сейчас сеть предсказывает коэффициенты
+фиксированного базиса. Для новых геометрий нужен оператор, действующий на
+сетке (FNO по пространственной координате) или базис, порождаемый самой
+сетью.
+\end{enumerate}
+
+% -------------------------------------------------------------------------
+\appendix
+\section{Обозначения}\label{app:notation}
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+$\Omega$, $\Gamma$ & область $(-2,2)^2$ и её граница\\
+$\alpha$, $n$ & обратная плотность и коэффициент преломления\\
+$k$, $\theta$, $\mathbf d$ & волновое число, направление, единичный вектор\\
+$u_i$, $u_s$, $u_{\rm tot}$ & падающее, рассеянное и полное поле\\
+$N$, $h$ & число узлов и шаг мелкой сетки ($18\,895$, $0{,}04$)\\
+$K, M_n, M_0, S_\alpha, B$ & матрицы жёсткости, масс, контраста и граничная\\
+$M$ & согласованная P1-матрица масс вакуума\\
+$\norm{\cdot}_M$ & дискретная норма $\sqrt{a^{*}Ma}$\\
+$\varepsilon(\hat u,u)$ & относительная ошибка в норме $M$\\
+$\Phi$, $r$, $c$ & POD-базис, ранг, коэффициенты ($\Phi^{*}M\Phi=I$)\\
+$\sigma_j$, $r_\perp$ & сингулярные значения, невязка усечения\\
+$L$, \texttt{modes} & длина последовательности и её усечение в SNO\\
+$\mathcal L$ & функция потерь~\eqref{eq:loss}\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{Воспроизведение и карта кода}\label{app:commands}
+
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+Команда & что делает\\
+\midrule
+\texttt{make docker-up} & поднимает контейнер с complex DOLFINx и JupyterLab\\
+\texttt{make eem-data} & генерирует датасет \texttt{scattering\_100x8}\\
+\texttt{make eem-multiscale} & считает GMsFEM-поля того же набора запросов\\
+\texttt{make eem-train} & обучает POD + SNO ($\approx25$~с, один поток)\\
+\texttt{make eem-test} & 45 тестов: сборка, невязки, эталоны, POD/SNO\\
+\texttt{make eem-manual} & рисует графики и собирает этот PDF\\
+\texttt{make eem-notebooks} & прогоняет четыре ноутбука самопроверки\\
+\texttt{models predict} & инференс без МКЭ: поля по $(k,\theta)$\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+Файл & ответственность\\
+\midrule
+\texttt{fem/readers} & чтение \texttt{.msh} (gmsh + physical surfaces, DOLFINx), сетки\\
+\texttt{fem/model} & P1-матрицы, среды, правая часть, \texttt{FineMesh}\\
+\texttt{fem/solver} & \texttt{HelmholtzSolver}: LU-кэш, локальные задачи\\
+\texttt{fem/multiscale} & GMsFEM: разбиение единицы, спектр, пролонгация\\
+\texttt{datasets/} & рецепт, генерация с докачкой, загрузка, split\\
+\texttt{pod/basis} & \texttt{PODBasis}: \eqref{eq:gram}--\eqref{eq:pod-encode}\\
+\texttt{sno/spectral} & \texttt{SpectralConv1d}, \texttt{SNOBlock}, SNO\\
+\texttt{models/emd} & encoder $\to$ model $\to$ decoder, потеря~\eqref{eq:loss}\\
+\texttt{utils/core}, \texttt{utils/metrics} & ввод-вывод, split, seed, метрика~\eqref{eq:relative}\\
+\texttt{viz}, \texttt{verify} & рисунки и независимые проверки\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+% -------------------------------------------------------------------------
+\begin{thebibliography}{99}\small
+\bibitem{oseledets2011} Oseledets I.~V. Tensor-Train Decomposition.
+\emph{SIAM Journal on Scientific Computing}. 2011. Vol.~33, No.~5. P.~2295--2317.
+\href{https://doi.org/10.1137/090752286}{DOI:10.1137/090752286}.
+
+\bibitem{oseledets2010} Oseledets I.~V., Tyrtyshnikov E.~E. TT-cross
+approximation for multidimensional arrays. \emph{Linear Algebra and its
+Applications}. 2010. Vol.~432, No.~1. P.~70--88.
+
+\bibitem{fanaskov2022} Fanaskov V., Oseledets I. Spectral Neural Operators.
+\emph{Doklady Mathematics}. 2023. Авторская версия:
+\href{https://arxiv.org/abs/2205.10573}{arXiv:2205.10573}.
+
+\bibitem{fanaskovritz} Fanaskov V., Oseledets I. Deep Ritz method for elliptic
+problems with singular sources. \emph{Journal of Computational Physics}. 2022.
+Vol.~469. Art.~111547. \href{https://arxiv.org/abs/2205.11404}{arXiv:2205.11404}.
+
+\bibitem{li2021} Li Z., Kovachki N., Azizzadenesheli K. et al. Fourier Neural
+Operator for Parametric Partial Differential Equations. \emph{ICLR}. 2021.
+\href{https://arxiv.org/abs/2010.08895}{arXiv:2010.08895}.
+
+\bibitem{lu2022} Lu L., Meng X., Cai S. et al. A comprehensive and fair
+comparison of two neural operators (with practical extensions) based on FAIR
+data. \emph{CMAME}. 2022. Vol.~393. Art.~114778.
+
+\bibitem{cheng2026} Cheng Z., Wang Z., Wang L.-L., Azaiez M. PODNO: Proper
+Orthogonal Decomposition Neural Operators. \emph{SIAM Journal on Scientific
+Computing}. 2026. \href{https://arxiv.org/abs/2504.18513}{arXiv:2504.18513}.
+
+\bibitem{efendiev2013} Efendiev Y., Galvis J., Hou T.~Y. Generalized multiscale
+finite element methods (GMsFEM). \emph{Journal of Computational Physics}. 2013.
+Vol.~251. P.~116--135.
+
+\bibitem{kalachikova2023} Kalachikova U., Vasilyeva M., Harris I., Chung E.~T.
+Generalized Multiscale Finite Element Method for scattering problem in
+heterogeneous media. \emph{JCAM}. 2023. Vol.~424. Art.~114977.
+
+\bibitem{ihlenburg1995} Ihlenburg F., Babuška I. Dispersion analysis and error
+estimation of Galerkin finite element methods for the Helmholtz equation.
+\emph{International Journal for Numerical Methods in Engineering}. 1995.
+Vol.~38. P.~3745--3774.
+
+\bibitem{ihlenburg1998} Ihlenburg F. \emph{Finite Element Analysis of Acoustic
+Scattering}. New York: Springer, 1998.
+
+\bibitem{engquist1977} Engquist B., Majda A. Absorbing boundary conditions for
+the numerical simulation of waves. \emph{Mathematics of Computation}. 1977.
+Vol.~31, No.~139. P.~629--651.
+
+\bibitem{ern2004} Ern A., Guermond J.-L. \emph{Theory and Practice of Finite
+Elements}. New York: Springer, 2004.
+
+\bibitem{sirovich1987} Sirovich L. Turbulence and the dynamics of coherent
+structures. Part I: Coherent structures. \emph{Quarterly of Applied
+Mathematics}. 1987. Vol.~45. P.~561--571.
+
+\bibitem{halko2011} Halko N., Martinsson P.-G., Tropp J.~A. Finding structure
+with randomness: probabilistic algorithms for constructing approximate matrix
+decompositions. \emph{SIAM Review}. 2011. Vol.~53, No.~2. P.~217--288.
+
+\bibitem{trefethen2000} Trefethen L.~N. \emph{Spectral Methods in MATLAB}.
+Philadelphia: SIAM, 2000.
+
+\bibitem{samarskii1989} Самарский А.~А. \emph{Теория разностных схем}. М.:
+Наука, 1989. (схемы и их устойчивость; та же по духу техника, что и в
+разделе~\ref{sec:fem}).
+
+\bibitem{berenger1994} Bérenger J.-P. A perfectly matched layer for the
+absorption of electromagnetic waves. \emph{Journal of Computational Physics}.
+1994. Vol.~114. P.~185--200.
+\end{thebibliography}
+
+\end{document}

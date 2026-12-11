@@ -80,7 +80,8 @@ LU-кэшем ([`eem/fem/solver.py`](eem/fem/solver.py)), GMsFEM-редукци�
 ([`eem/fem/multiscale.py`](eem/fem/multiscale.py)), генерация датасетов в
 [`data/`](data/README.md) и нейрооператор: POD-энкодер ([`eem/pod/`](eem/pod)),
 спектральный SNO ([`eem/sno/`](eem/sno)) и сборка encoder → model → decoder с
-обучением ([`eem/models/`](eem/models)). Архитектура и формулы —
+обучением ([`eem/models/`](eem/models)). Методичка с выводом формул —
+[`eem/manual/main.pdf`](eem/manual/main.pdf), карта кода —
 [`eem/architecture.md`](eem/architecture.md).
 
 ```bash
@@ -88,9 +89,10 @@ make docker-up
 make eem-data        # data/scattering_100x8: 100 частот × 8 направлений
 make eem-multiscale  # крупные (GMsFEM) поля в том же каталоге
 make eem-inspect
-make eem-test        # 44 теста: сборка, невязки, эталоны, датасет, POD/SNO
-make eem-train       # обучить POD+SNO на data/scattering_100x8 (~40 с CPU)
-make eem-notebooks   # исполнить три ноутбука самопроверки
+make eem-test        # 45 тестов: сборка, невязки, эталоны, датасет, POD/SNO
+make eem-train       # обучить POD+SNO на data/scattering_100x8 (~25 с CPU)
+make eem-manual      # методичка: графики + LaTeX → eem/manual/main.pdf
+make eem-notebooks   # исполнить четыре ноутбука самопроверки
 ```
 
 Нейрооператор в ноутбуке: [`eem/notebooks/sno_check.ipynb`](eem/notebooks/sno_check.ipynb).

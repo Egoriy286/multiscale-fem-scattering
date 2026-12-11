@@ -11,7 +11,9 @@ a(u, v) = ∫ alpha ∇u·∇v̄ dx - k² ∫ n u v̄ dx - i k ∮_∂Ω u v̄ d
 F(v)   = ∫ (1 - alpha) ∇u_i·∇v̄ dx + k² ∫ (n - 1) u_i v̄ dx.
 ```
 
-Вывод и предположения — в [`gmsfem/docs/method.md`](../gmsfem/docs/method.md).
+Полное изложение — методичка [`manual/main.pdf`](manual/main.pdf)
+(исходник [`manual/main.tex`](manual/main.tex), сборка `make eem-manual`):
+постановка, МКЭ, GMsFEM, POD в массе, SNO, архитектура и численные результаты.
 Нумерация тегов материалов и CAD совпадают с `gmsfem`, поэтому числа
 сравнимы с сохранёнными экспериментами проекта.
 
@@ -19,20 +21,21 @@ F(v)   = ∫ (1 - alpha) ∇u_i·∇v̄ dx + k² ∫ (n - 1) u_i v̄ dx.
 
 | Модуль | Содержимое |
 | --- | --- |
-| [`fem/readers.py`](fem/readers.py) | чтение `.msh`: **gmsh** с physical surfaces/curves (по умолчанию) и DOLFINx; согласование порядка узлов |
+| [`fem/readers.py`](fem/readers.py) | чтение `.msh`: **gmsh** с physical surfaces/curves (по умолчанию) и DOLFINx; согласование узлов; генерация и кэш сеток |
 | [`fem/model.py`](fem/model.py) | сетка `FineMesh`, материалы `MaterialField`, элементные матрицы, правая часть, `FineScaleProblem` |
 | [`fem/solver.py`](fem/solver.py) | `HelmholtzSolver` (LU-кэш по паре материал/частота), локальные задачи, L2-нормы |
 | [`fem/multiscale.py`](fem/multiscale.py) | функции разбиения `χ`, спектральный базис Type 1/2, пролонгация `P`, Галёркин |
-| [`fem/mesh.py`](fem/mesh.py) | генерация/кэш сеток из `gmsfem/geo/scattering.geo`, копия эталонной сетки |
 | [`datasets/`](datasets) | рецепт, планирование, генерация, загрузка и инспекция датасетов |
 | [`pod/`](pod) | POD-базис в согласованной массе `M`: `encode`/`decode`, энергия, усечение |
 | [`sno/`](sno) | спектральные слои (Чебышёв/Фурье) и `SpectralNeuralOperator` (PyTorch) |
 | [`models/`](models) | `Encoder → SNO → Decoder`, обучение, оценка, сохранение; CLI `python3 -m eem.models` |
-| [`utils/`](utils) | самописные утилиты: метрики в норме `M`, атомарный ввод-вывод, split, seed, окружение |
+| [`utils/core.py`](utils/core.py) | самописные утилиты: атомарный ввод-вывод, split по группам, seed, окружение |
+| [`utils/metrics.py`](utils/metrics.py) | единственная метрика пакета — относительная комплексная P1 L2 |
 | [`viz.py`](viz.py) | рисунки: материалы, поля, ошибки, крупный базис, спектр, сходимость |
 | [`verify.py`](verify.py) | независимые проверки: DOLFINx/PETSc-решение, невязки, эталоны, аудит меток |
-| [`architecture.md`](architecture.md) | архитектура: слои, контракты, формулы POD/SNO, потери, артефакты |
-| [`notebooks/`](notebooks) | `fem_check.ipynb`, `dataset_check.ipynb`, `sno_check.ipynb` |
+| [`architecture.md`](architecture.md) | карта кода и контракты (полные формулы — в методичке) |
+| [`manual/`](manual) | методичка: `main.tex` → `main.pdf`, `figures.py` (графики, `summary.json`) |
+| [`notebooks/`](notebooks) | `fem_check.ipynb`, `dataset_check.ipynb`, `sno_check.ipynb`, `inference.ipynb` |
 
 Тяжёлые зависимости (`dolfinx`, `gmsh`, `petsc4py`, `torch`) подключаются
 лениво: `import eem` не тянет ни FEM, ни PyTorch, а подмодули доступны как
@@ -155,6 +158,7 @@ viz.save_figure(figure, "figures/fields.png")
 | `check_multiscale` | монотонность по `M`, сжатие, совпадение с GMsFEM-эталоном | `2e-12` |
 | `check_dataset` | утечка split, конечность полей, метрика | — |
 | `label_audit`, `check_label_audit` | пересчёт меток датасета (`eem` = 0 побитово, `DOLFINx` ~`1e-14`) | `1e-14` |
+| `solve_with_dolfinx`, `check_independent_solution` | решение через UFL+PETSc другим путём | `8e-14` |
 
 Обучение проверяется отдельно (`eem/tests/test_learning.py`): ортонормальность
 POD, тождество `‖u − mean‖² = ‖c‖² + ‖r‖²`, монотонность ошибки по рангу,
@@ -192,9 +196,8 @@ operator.save("data/runs/sno_baseline")
   диагональные в базисе Чебышёва (или Фурье) **по оси коэффициентов** (не по
   сетке!); параметров `O(width²·modes)`. Это не второй POD: индекс POD-моды
   упорядочен по энергии, поэтому усечение по нему физического смысла не имеет
-  — по умолчанию `spectral_modes=None` (то же, что `= rank`, без усечения), и
-  слой работает как плотное смешивание 24 коэффициентов. Абляция и
-  пояснения — [`architecture.md`, §4.1](architecture.md).
+  — по умолчанию `spectral_modes=None` (то же, что `= rank`, без усечения).
+  Абляция по `modes` и вывод — [`manual/main.pdf`](manual/main.pdf), §6.3.
 * **Decoder** — обучаемый `Linear` в `(Re, Im)` коэффициентов плюс
   аналитический POD-декодер `mean + Φc`.
 * **Потеря** — `sqrt((‖c − ĉ‖² + ‖r‖²)/‖u‖²)`, то есть ровно метрика поля; шаг
@@ -242,8 +245,7 @@ CLI обучения и оценки:
 
 ```bash
 make eem-train      # data/scattering_100x8 → data/runs/sno (150 эпох, ~40 с CPU)
-python3 -m eem.models train --dataset data/scattering_100x8 --output data/runs/sno \
-    --rank 24 --width 64 --depth 4 --modes 12 --epochs 200
+python3 -m eem.models train --dataset data/scattering_100x8 --output data/runs/sno
 python3 -m eem.models evaluate --dataset data/scattering_100x8 --run data/runs/sno
 ```
 

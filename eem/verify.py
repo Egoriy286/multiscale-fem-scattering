@@ -340,7 +340,7 @@ def run_all(mesh, material, k: float = 1.0, direction=(1.0, 0.0), *,
 # --------------------------------------------------------------------------
 def check_dataset(dataset) -> list[Check]:
     """Структурные проверки датасета: split, материалы, конечность, метрика."""
-    from .utils.splits import group_leakage
+    from .utils.core import group_leakage
     groups = (np.asarray(dataset.frequency_id) if dataset.split_strategy == "frequency"
               else np.asarray(dataset.medium_id))
     leakage = group_leakage(np.asarray(dataset.split), groups)

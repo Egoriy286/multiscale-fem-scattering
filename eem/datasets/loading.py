@@ -24,7 +24,7 @@ import numpy as np
 from scipy import sparse
 
 from .config import DatasetConfig, load_config
-from ..utils.io import read_json, sha256
+from ..utils.core import read_json, sha256
 
 __all__ = ["ScatteringData", "load_dataset", "inspect_dataset"]
 

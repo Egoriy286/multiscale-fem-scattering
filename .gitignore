@@ -15,3 +15,12 @@ experiments/*/pipeline/
 # Локально сгенерированные датасеты eem (см. data/README.md)
 /data/*
 !/data/README.md
+
+# LaTeX-артефакты методички (сам PDF собирается локально)
+eem/manual/*.aux
+eem/manual/*.log
+eem/manual/*.toc
+eem/manual/*.out
+eem/manual/*.fls
+eem/manual/*.fdb_latexmk
+eem/manual/*.xdv
