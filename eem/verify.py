@@ -92,21 +92,25 @@ def solve_with_dolfinx(mesh, material, k: float, direction=(1.0, 0.0), *,
     from petsc4py import PETSc
     import ufl
 
-    domain, space = mesh.domain, mesh.space
+    from .fem import readers
+
+    bridge = mesh.dolfinx_objects()
+    domain, space, facet_tags = bridge["domain"], bridge["space"], bridge["facet_tags"]
     alpha_cells = np.asarray(material.alpha_cells, dtype=float)
     n_cells = np.asarray(material.n_cells, dtype=float)
     W0 = fem.functionspace(domain, ("DG", 0))
     alpha, n = fem.Function(W0, name="alpha"), fem.Function(W0, name="n")
-    for cell in range(mesh.ncells):
+    cells = bridge["cell_permutation"]
+    for cell in range(len(cells)):
         local = W0.dofmap.cell_dofs(cell)
-        alpha.x.array[local] = alpha_cells[cell]
-        n.x.array[local] = n_cells[cell]
+        alpha.x.array[local] = alpha_cells[cells[cell]]
+        n.x.array[local] = n_cells[cells[cell]]
     alpha.x.scatter_forward()
     n.x.scatter_forward()
 
     u, v = ufl.TrialFunction(space), ufl.TestFunction(space)
     dx = ufl.Measure("dx", domain=domain, metadata={"quadrature_degree": 6})
-    ds = ufl.Measure("ds", domain=domain, subdomain_data=mesh.facet_tags)
+    ds = ufl.Measure("ds", domain=domain, subdomain_data=facet_tags)
     x = ufl.SpatialCoordinate(domain)
     d = np.asarray(direction, dtype=float)
     incident = ufl.exp(1j * float(k) * (d[0] * x[0] + d[1] * x[1]))
@@ -135,7 +139,7 @@ def solve_with_dolfinx(mesh, material, k: float, direction=(1.0, 0.0), *,
     ksp.solve(vector, solution.x.petsc_vec)
     if ksp.getConvergedReason() <= 0:
         raise RuntimeError(f"PETSc не сошёлся: {ksp.getConvergedReason()}")
-    result = solution.x.array.copy()
+    result = readers.reorder_vector(solution.x.array.copy(), bridge["permutation"])
     matrix.destroy()
     vector.destroy()
     ksp.destroy()
@@ -262,8 +266,13 @@ def check_against_stored(mesh, material, *, path: str | Path = REFERENCE_FIELDS,
         return Check("эталонное поле репозитория", False, float(stored.size), tolerance,
                      "эталон посчитан на другой сетке")
     if coordinates is not None and not np.allclose(coordinates, mesh.coordinates, atol=1e-13, rtol=0):
-        return Check("эталонное поле репозитория", False, None, tolerance,
-                     "порядок DOF эталона другой")
+        # Читатели gmsh/DOLFINx нумеруют узлы по-разному: сверяем по координатам.
+        from .fem.readers import match_nodes, reorder_vector
+        try:
+            stored = reorder_vector(stored, match_nodes(mesh.coordinates, coordinates))
+        except ValueError:
+            return Check("эталонное поле репозитория", False, None, tolerance,
+                         "сетка эталона не совпадает с текущей")
     solver = solver or HelmholtzSolver(mesh)
     solution = solver.solve(material, k, direction)
     error = float(relative_l2(solver.mass, stored, solution))
@@ -331,11 +340,10 @@ def run_all(mesh, material, k: float = 1.0, direction=(1.0, 0.0), *,
 # --------------------------------------------------------------------------
 def check_dataset(dataset) -> list[Check]:
     """Структурные проверки датасета: split, материалы, конечность, метрика."""
-    frequency = np.asarray(dataset.frequency_id)
-    groups = frequency if dataset.split_strategy == "frequency" else np.asarray(dataset.medium_id)
-    leakage = 0
-    for group in np.unique(groups):
-        leakage = max(leakage, len(np.unique(np.asarray(dataset.split)[groups == group])) - 1)
+    from .utils.splits import group_leakage
+    groups = (np.asarray(dataset.frequency_id) if dataset.split_strategy == "frequency"
+              else np.asarray(dataset.medium_id))
+    leakage = group_leakage(np.asarray(dataset.split), groups)
     labels = dataset.u_scat
     finite = all(np.all(np.isfinite(labels[start:start + 64]))
                  for start in range(0, len(dataset), 64))
@@ -378,8 +386,13 @@ def label_audit(dataset, indices=None, *, solver=None, independent: bool = False
     root = Path(dataset.directory)
     quadrature = int(dataset.config.quadrature_order) if dataset.config else 8
     mesh = load_mesh(root / "etal.msh", quadrature_order=quadrature)
-    if mesh.ndofs != dataset.ndofs or not np.allclose(mesh.coordinates, dataset.coordinates, atol=1e-13):
-        raise ValueError("etal.msh не совпадает с geometry.npz датасета")
+    if mesh.ndofs != dataset.ndofs:
+        raise ValueError("etal.msh не совпадает по числу узлов с geometry.npz датасета")
+    order = None
+    if not np.allclose(mesh.coordinates, dataset.coordinates, atol=1e-13, rtol=0):
+        # Порядок узлов зависит от читателя (gmsh или DOLFINx): переставляем.
+        from .fem.readers import match_nodes
+        order = match_nodes(mesh.coordinates, dataset.coordinates)
     solver = solver or HelmholtzSolver(mesh)
     rows = []
     for index in indices:
@@ -389,6 +402,9 @@ def label_audit(dataset, indices=None, *, solver=None, independent: bool = False
         direction = (np.cos(theta), np.sin(theta))
         k = float(dataset.k0[index])
         stored = np.asarray(dataset.u_scat[index])
+        if order is not None:
+            from .fem.readers import reorder_vector
+            stored = reorder_vector(stored, order)
         solution = solver.solve(material, k, direction)
         rows.append(dict(index=int(index), k=k, theta=theta,
                          eem_vs_stored=float(relative_l2(solver.mass, stored, solution)),

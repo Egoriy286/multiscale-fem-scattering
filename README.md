@@ -73,20 +73,41 @@ Re и Im восстанавливаются моделью; Abs вычисляе
 
 ## eem: пакет «модель + солвер + датасет»
 
-[eem/](eem/README.md) — компактный пакет с собственным API: мелкомасштабная
-модель ([`eem/fem/model.py`](eem/fem/model.py)), solвер с LU-кэшем
-([`eem/fem/solver.py`](eem/fem/solver.py)), GMsFEM-редукция
-([`eem/fem/multiscale.py`](eem/fem/multiscale.py)) и генерация датасетов в
-каталог [`data/`](data/README.md).
+[eem/](eem/README.md) — единый пакет с собственным API: мелкомасштабная
+модель ([`eem/fem/model.py`](eem/fem/model.py)) с чтением сетки через gmsh и
+physical surfaces ([`eem/fem/readers.py`](eem/fem/readers.py)), солвер с
+LU-кэшем ([`eem/fem/solver.py`](eem/fem/solver.py)), GMsFEM-редукция
+([`eem/fem/multiscale.py`](eem/fem/multiscale.py)), генерация датасетов в
+[`data/`](data/README.md) и нейрооператор: POD-энкодер ([`eem/pod/`](eem/pod)),
+спектральный SNO ([`eem/sno/`](eem/sno)) и сборка encoder → model → decoder с
+обучением ([`eem/models/`](eem/models)). Архитектура и формулы —
+[`eem/architecture.md`](eem/architecture.md).
 
 ```bash
 make docker-up
 make eem-data        # data/scattering_100x8: 100 частот × 8 направлений
 make eem-multiscale  # крупные (GMsFEM) поля в том же каталоге
 make eem-inspect
-make eem-test        # 24 теста: сборка, невязки, эталоны, датасет
-make eem-notebooks   # исполнить ноутбуки самопроверки
+make eem-test        # 44 теста: сборка, невязки, эталоны, датасет, POD/SNO
+make eem-train       # обучить POD+SNO на data/scattering_100x8 (~40 с CPU)
+make eem-notebooks   # исполнить три ноутбука самопроверки
 ```
+
+Нейрооператор в ноутбуке: [`eem/notebooks/sno_check.ipynb`](eem/notebooks/sno_check.ipynb).
+Инференс по сохранённому запуску — без датасета и без FEM:
+
+```bash
+python3 -m eem.models predict --run data/runs/sno --k 1.0:2.0:11 --theta 0:6.283185307179586:8
+```
+
+В ноутбуке: [`eem/notebooks/inference.ipynb`](eem/notebooks/inference.ipynb)
+(`make docker-up` → <http://127.0.0.1:8888>) — поле по `k`/`θ` с ползунками,
+сетка частот × направлений, карты ошибок, экспорт `npz`.
+Измеренный baseline на `data/scattering_100x8`: POD rank 24 + SNO
+(`width=64`, `depth=4`, `modes=24`, 150 эпох) даёт на test mean **0,553 %**
+относительной L2-ошибки поля (медиана 0,459 %, p95 1,214 %) против **2,52 %**
+у GMsFEM 10×10 Type 2 M=16 на тех же запросах; предел POD при `rank=24` —
+0,015 %.
 
 Самому проверить результаты в Jupyter:
 [eem/notebooks/fem_check.ipynb](eem/notebooks/fem_check.ipynb) (сетка, поля,

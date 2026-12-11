@@ -22,10 +22,10 @@ from typing import Callable
 
 import numpy as np
 
-from .config import DatasetConfig, plan_dataset, validate_config
+from .config import DatasetConfig, plan_dataset, recipe_matches, validate_config
 from .loading import ScatteringData, load_dataset
-from .storage import (group_split, open_memmap, read_json, save_npy, save_npz,
-                      sha256, write_json)
+from ..utils.io import open_memmap, read_json, save_npy, save_npz, sha256, write_json
+from ..utils.splits import group_split
 
 __all__ = ["generate_dataset", "generate_multiscale_fields", "DEFAULT_LABEL_FILE"]
 
@@ -147,7 +147,7 @@ def generate_dataset(directory: str | Path, config: DatasetConfig = DatasetConfi
     files = _files(root)
     recipe = config.to_dict()
     if files["config"].exists():
-        if read_json(files["config"]) != recipe:
+        if not recipe_matches(read_json(files["config"]), config):
             raise ValueError("Каталог содержит другой рецепт: выберите новый --output")
     else:
         if root.exists() and any(root.iterdir()):
@@ -167,7 +167,8 @@ def generate_dataset(directory: str | Path, config: DatasetConfig = DatasetConfi
         raise ValueError("Эталонная сетка построена для n_coarse, делящего 20")
     ensure_mesh(files["mesh"], h=config.h, n_coarse=config.n_coarse,
                 reference=config.reference_mesh)
-    mesh = load_mesh(files["mesh"], quadrature_order=config.quadrature_order)
+    mesh = load_mesh(files["mesh"], backend=config.mesh_backend,
+                     quadrature_order=config.quadrature_order)
     mesh.coarse_of_cell(config.n_coarse)  # сетка должна быть согласована с крупной
     groups = int(config.n_frequencies)
     queries = make_queries(config)

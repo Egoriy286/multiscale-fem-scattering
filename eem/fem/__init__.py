@@ -29,8 +29,9 @@ from .multiscale import (
     CoarseSpace, MultiscaleSolver, build_coarse_space, coarse_p1_prolongation,
     partition_of_unity, solve_reduced,
 )
+from ..utils.metrics import relative_l2
 from .solver import (
-    HelmholtzSolver, LocalMatrices, local_matrices, open_mesh, relative_l2,
+    HelmholtzSolver, LocalMatrices, local_matrices, open_mesh,
     residual_norm, solve_dirichlet,
 )
 

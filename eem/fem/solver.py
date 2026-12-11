@@ -24,6 +24,7 @@ from scipy import sparse
 from scipy.sparse import linalg as sparse_linalg
 from scipy.sparse.linalg import splu
 
+from ..utils.metrics import relative_l2
 from .model import (FineMatrices, FineMesh, FineScaleProblem, MaterialField,
                     assemble_elements, assemble_matrices, build_problem,
                     load_mesh, mass_matrix)
@@ -122,27 +123,6 @@ def solve_dirichlet(matrix: sparse.spmatrix, boundary: np.ndarray,
     if not np.all(np.isfinite(result)) or defect > 1e-9:
         raise RuntimeError(f"Некорректное локальное решение: backward error={defect:.3e}")
     return result, defect
-
-
-def relative_l2(mass: sparse.spmatrix, true: np.ndarray, pred: np.ndarray) -> np.ndarray:
-    """Согласованная комплексная P1 L2-ошибка; форма входов — (..., ndofs)."""
-    true, pred = np.broadcast_arrays(np.asarray(true), np.asarray(pred))
-    shape = true.shape[:-1]
-    reference = true.reshape(-1, true.shape[-1])
-    approximation = pred.reshape(-1, pred.shape[-1])
-
-    def norm2(values):
-        return np.maximum(np.real(np.sum(values.conj() * (mass @ values.T).T, axis=1)), 0.0)
-
-    numerator = np.empty(len(reference))
-    denominator = np.empty(len(reference))
-    for start in range(0, len(reference), 256):
-        block = slice(start, start + 256)
-        numerator[block] = norm2(approximation[block] - reference[block])
-        denominator[block] = norm2(reference[block])
-    result = np.sqrt(np.divide(numerator, denominator,
-                               out=np.full_like(numerator, np.inf), where=denominator > 0))
-    return np.where((denominator == 0) & (numerator == 0), 0.0, result).reshape(shape)
 
 
 def residual_norm(operator: sparse.spmatrix, rhs: np.ndarray, solution: np.ndarray) -> float:

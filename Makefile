@@ -26,7 +26,7 @@ pipeline:
 status:
 	$(PYTHON) scripts/pipeline.py status --experiment $(EXPERIMENT)
 
-.PHONY: eem-plan eem-data eem-multiscale eem-inspect eem-test eem-notebooks
+.PHONY: eem-plan eem-data eem-multiscale eem-inspect eem-test eem-notebooks eem-train
 eem-plan:
 	bash scripts/docker.sh compose exec -T dolfinx-complex python3 -m eem.datasets plan --output $(EEM_OUTPUT) $(EEM_ARGS)
 
@@ -42,9 +42,14 @@ eem-inspect:
 eem-test: docker-up
 	bash scripts/docker.sh compose exec -T dolfinx-complex python3 -m unittest discover -s eem/tests -v
 
+eem-train: docker-up
+	bash scripts/docker.sh compose exec -T -e OMP_NUM_THREADS=1 dolfinx-complex python3 -u -m eem.models train --dataset $(EEM_OUTPUT) --output data/runs/sno --epochs 150
+
 eem-notebooks: docker-up
 	bash scripts/docker.sh compose exec -T dolfinx-complex python3 -m nbconvert --to notebook --execute --output-dir tmp/eem-notebooks eem/notebooks/fem_check.ipynb
 	bash scripts/docker.sh compose exec -T dolfinx-complex python3 -m nbconvert --to notebook --execute --output-dir tmp/eem-notebooks eem/notebooks/dataset_check.ipynb
+	bash scripts/docker.sh compose exec -T dolfinx-complex python3 -m nbconvert --to notebook --execute --output-dir tmp/eem-notebooks eem/notebooks/sno_check.ipynb
+	bash scripts/docker.sh compose exec -T dolfinx-complex python3 -m nbconvert --to notebook --execute --output-dir tmp/eem-notebooks eem/notebooks/inference.ipynb
 
 .PHONY: sample-data sample-study sample-status
 sample-data: docker-up

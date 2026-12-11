@@ -149,6 +149,9 @@ class FineMesh:
     domain: object = field(default=None, repr=False)
     space: object = field(default=None, repr=False)
     dolfinx_mesh: object = field(default=None, repr=False)
+    backend: str = "gmsh"
+    readout: object = field(default=None, repr=False)
+    _bridge: dict | None = field(default=None, repr=False)
 
     @property
     def ndofs(self) -> int:
@@ -186,6 +189,44 @@ class FineMesh:
             raise ValueError("В крупной сетке есть пустые ячейки")
         return membership
 
+    def dolfinx_objects(self) -> dict:
+        """DOLFINx-представление той же сетки и перестановка к нашему порядку.
+
+        Нужно только для независимой сборки UFL/PETSc. Читатель DOLFINx даёт
+        другой порядок узлов, поэтому возвращается ``permutation`` ``p``:
+        ``self.coordinates[p[j]] == coordinates_dolfinx[j]``.
+        """
+        if self._bridge is not None:
+            return self._bridge
+        from . import readers
+
+        if self.domain is not None and self.space is not None:
+            domain, space = self.domain, self.space
+            facet_tags = self.facet_tags
+            permutation = np.arange(self.ndofs)
+            coordinates_dolfinx = self.coordinates
+        else:
+            readout = readers.read_dolfinx(self.path)
+            domain, space, facet_tags = readout.domain, readout.space, readout.facet_tags
+            coordinates_dolfinx = readout.coordinates
+            permutation = readers.match_nodes(self.coordinates, coordinates_dolfinx)
+        # Ячейки двух читателей тоже нумеруются по-разному: сопоставляем их по
+        # тройкам вершин, переведённым в наш порядок.
+        cells = {tuple(sorted(int(dof) for dof in cell)): index
+                 for index, cell in enumerate(self.triangles)}
+        facet_to_vertex = domain.topology.connectivity(2, 0)
+        ncells_dolfinx = domain.topology.index_map(2).size_local
+        cell_permutation = np.empty(ncells_dolfinx, dtype=np.int64)
+        for cell in range(ncells_dolfinx):
+            vertices = permutation[np.asarray(facet_to_vertex.links(cell), dtype=np.int64)]
+            key = tuple(sorted(int(vertex) for vertex in vertices))
+            if key not in cells:
+                raise RuntimeError("Ячейка DOLFINx не найдена в сетке gmsh")
+            cell_permutation[cell] = cells[key]
+        self._bridge = {"domain": domain, "space": space, "facet_tags": facet_tags,
+                        "permutation": permutation, "cell_permutation": cell_permutation}
+        return self._bridge
+
     def boundary_mass_matrix(self) -> sparse.csr_matrix:
         """Точная P1-матрица масс на внешней границе (для -i k ∮ u v̄ ds)."""
         edges = self.boundary_edges
@@ -203,56 +244,53 @@ def _petsc_to_csr(matrix) -> sparse.csr_matrix:
                              shape=matrix.getSize())
 
 
-def load_mesh(path: str | Path, *, quadrature_order: int = 8,
+def load_mesh(path: str | Path, *, backend: str = "auto", quadrature_order: int = 8,
               require_complex: bool = True) -> FineMesh:
-    """Прочитать ``.msh`` и построить :class:`FineMesh` (последовательный режим).
+    """Прочитать ``.msh`` и построить :class:`FineMesh`.
 
-    Материальные теги треугольников обязательны, внешние physical curves
-    ``11..14`` обязательны. Функция требует complex PETSc: поле рассеяния
-    комплексное.
+    ``backend="gmsh"`` — чистый ``gmsh``: material tag берётся из physical
+    surfaces, внешняя граница — из physical curves (11..14); DOLFINx и MPI не
+    нужны. ``backend="dolfinx"`` — читатель DOLFINx: нумерация DOF совпадает с
+    сохранёнными артефактами проекта. ``backend="auto"`` выбирает DOLFINx,
+    если он доступен, иначе gmsh.
+
+    Правила одинаковы для обоих путей: каждый треугольник обязан иметь
+    physical surface, внешняя граница должна иметь длину 16 (Ω=[−2,2]²).
     """
-    from mpi4py import MPI
-    from dolfinx import fem
-    from dolfinx.io import gmsh as gmshio
+    from . import readers
 
-    if MPI.COMM_WORLD.size != 1:
-        raise RuntimeError("Пакет eem.fem использует последовательный backend: запускайте без mpirun")
-    if require_complex:
-        from petsc4py import PETSc
-        if np.dtype(PETSc.ScalarType).kind != "c":
-            raise RuntimeError("Нужно ядро Python с DOLFINx Complex: PETSc.ScalarType=complex128")
-
-    path = Path(path).expanduser().resolve()
-    if not path.exists():
-        raise FileNotFoundError(path)
-    data = gmshio.read_from_msh(str(path), MPI.COMM_SELF, gdim=2)
-    domain, cell_tags, facet_tags = data.mesh, data.cell_tags, data.facet_tags
-    if cell_tags is None or facet_tags is None:
-        raise ValueError("В .msh нужны physical surfaces и внешние physical curves")
-    if set(np.unique(facet_tags.values)) - set(BOUNDARY_TAGS):
-        raise ValueError(f"Ожидаются только внешние facet tags {BOUNDARY_TAGS}")
-    space = fem.functionspace(domain, ("Lagrange", 1))
-    ncells = domain.topology.index_map(2).size_local
-    tags = np.zeros(ncells, dtype=np.int32)
-    tags[cell_tags.indices] = cell_tags.values
-    if np.any(tags == 0):
-        raise ValueError("Каждый треугольник должен иметь material tag")
-    coordinates = space.tabulate_dof_coordinates()[:, :2].copy()
-    triangles = np.array([space.dofmap.cell_dofs(c) for c in range(ncells)], dtype=np.int32)
-    quadrature = DuffyQuadrature.gauss(quadrature_order)
-    geometry = ElementGeometry.build(coordinates, triangles, quadrature)
-    edges = np.sort(np.concatenate((triangles[:, [0, 1]], triangles[:, [1, 2]],
-                                    triangles[:, [2, 0]])), axis=1)
-    unique_edges, counts = np.unique(edges, axis=0, return_counts=True)
-    if np.any(counts > 2):
-        raise ValueError("Немногообразная сетка: ребро принадлежит более чем двум треугольникам")
-    boundary_edges = unique_edges[counts == 1]
+    if backend not in ("auto", "gmsh", "dolfinx"):
+        raise ValueError("backend должен быть 'auto', 'gmsh' или 'dolfinx'")
+    if backend == "auto":
+        backend = "dolfinx" if _dolfinx_available(require_complex) else "gmsh"
+    if backend == "dolfinx":
+        readout = readers.read_dolfinx(path, require_complex=require_complex)
+    else:
+        readout = readers.read_gmsh(path)
+    coordinates = np.asarray(readout.coordinates, dtype=np.float64)
+    triangles = np.asarray(readout.triangles, dtype=np.int64)
+    cell_tags = np.asarray(readout.cell_tags, dtype=np.int32)
+    if len(np.unique(cell_tags)) < 1 or np.any(cell_tags == 0):
+        raise ValueError("Каждый треугольник должен иметь physical surface tag")
+    geometry = ElementGeometry.build(coordinates, triangles, DuffyQuadrature.gauss(quadrature_order))
+    boundary_edges = np.sort(np.asarray(readout.boundary_edges, dtype=np.int64), axis=1)
     boundary_lengths = np.linalg.norm(coordinates[boundary_edges[:, 0]]
                                       - coordinates[boundary_edges[:, 1]], axis=1)
     if not np.isclose(boundary_lengths.sum(), 16.0, atol=1e-7):
         raise ValueError("Внешняя граница области должна иметь длину 16 (Ω=[-2,2]²)")
-    return FineMesh(path, coordinates, triangles, tags, facet_tags, geometry,
-                    boundary_edges, boundary_lengths, domain, space)
+    return FineMesh(Path(path).expanduser().resolve(), coordinates, triangles, cell_tags,
+                    readout.facet_tags, geometry, boundary_edges, boundary_lengths,
+                    readout.domain, readout.space, backend=readout.backend, readout=readout)
+
+
+def _dolfinx_available(require_complex: bool = True) -> bool:
+    """Есть ли DOLFINx с нужным типом скаляра (для ``backend='auto'``)."""
+    try:
+        import dolfinx  # noqa: F401
+        from petsc4py import PETSc
+    except Exception:  # pragma: no cover - окружение без DOLFINx
+        return False
+    return not require_complex or np.dtype(PETSc.ScalarType).kind == "c"
 
 
 # --------------------------------------------------------------------------
@@ -383,18 +421,26 @@ def verify_against_dolfinx(mesh: FineMesh, material: MaterialField, matrices: Fi
     from dolfinx.fem import petsc as fem_petsc
     import ufl
 
-    domain, space = mesh.domain, mesh.space
+    from . import readers
+
+    bridge = mesh.dolfinx_objects()
+    domain, space, facet_tags = bridge["domain"], bridge["space"], bridge["facet_tags"]
+    permutation = bridge["permutation"]
     W0 = fem.functionspace(domain, ("DG", 0))
     alpha_function, n_function = fem.Function(W0), fem.Function(W0)
-    for cell in range(mesh.ncells):
+    ndofs_dolfinx = space.tabulate_dof_coordinates().shape[0]
+    if ndofs_dolfinx != mesh.ndofs:
+        raise RuntimeError("Сетка DOLFINx не совпадает по числу узлов")
+    cells = bridge["cell_permutation"]
+    for cell in range(len(cells)):
         local = W0.dofmap.cell_dofs(cell)
-        alpha_function.x.array[local] = material.alpha_cells[cell]
-        n_function.x.array[local] = material.n_cells[cell]
+        alpha_function.x.array[local] = material.alpha_cells[cells[cell]]
+        n_function.x.array[local] = material.n_cells[cells[cell]]
     alpha_function.x.scatter_forward()
     n_function.x.scatter_forward()
     u, v = ufl.TrialFunction(space), ufl.TestFunction(space)
     dx = ufl.Measure("dx", domain=domain, metadata={"quadrature_degree": 6})
-    ds = ufl.Measure("ds", domain=domain, subdomain_data=mesh.facet_tags)
+    ds = ufl.Measure("ds", domain=domain, subdomain_data=facet_tags)
     forms = {
         "K": ufl.inner(alpha_function * ufl.grad(u), ufl.grad(v)) * dx,
         "Mn": ufl.inner(n_function * u, v) * dx,
@@ -406,7 +452,7 @@ def verify_against_dolfinx(mesh: FineMesh, material: MaterialField, matrices: Fi
     for name, form in forms.items():
         matrix = fem_petsc.assemble_matrix(fem.form(form))
         matrix.assemble()
-        reference = _petsc_to_csr(matrix)
+        reference = readers.reorder_matrix(_petsc_to_csr(matrix), permutation)
         matrix.destroy()
         ours = getattr(matrices, name)
         scale = max(sparse_linalg.norm(reference), 1e-300)
@@ -469,15 +515,19 @@ def contrast_rhs_ufl(mesh: FineMesh, material: MaterialField, k: float,
     from dolfinx.fem import petsc as fem_petsc
     import ufl
 
+    from . import readers
+
     k = _check_wavenumber(k)
     d = _direction(direction)
-    domain, space = mesh.domain, mesh.space
+    bridge = mesh.dolfinx_objects()
+    domain, space = bridge["domain"], bridge["space"]
     W0 = fem.functionspace(domain, ("DG", 0))
     alpha_function, n_function = fem.Function(W0), fem.Function(W0)
-    for cell in range(mesh.ncells):
+    cells = bridge["cell_permutation"]
+    for cell in range(len(cells)):
         local = W0.dofmap.cell_dofs(cell)
-        alpha_function.x.array[local] = material.alpha_cells[cell]
-        n_function.x.array[local] = material.n_cells[cell]
+        alpha_function.x.array[local] = material.alpha_cells[cells[cell]]
+        n_function.x.array[local] = material.n_cells[cells[cell]]
     alpha_function.x.scatter_forward()
     n_function.x.scatter_forward()
     v = ufl.TestFunction(space)
@@ -489,7 +539,7 @@ def contrast_rhs_ufl(mesh: FineMesh, material: MaterialField, k: float,
     from petsc4py import PETSc
     vector = fem_petsc.assemble_vector(fem.form(load))
     vector.ghostUpdate(addv=PETSc.InsertMode.ADD_VALUES, mode=PETSc.ScatterMode.REVERSE)
-    return vector.array.copy()
+    return readers.reorder_vector(vector.array.copy(), bridge["permutation"])
 
 
 @dataclass

@@ -14,12 +14,14 @@
 
 from __future__ import annotations
 
-from .config import DEFAULT_OUTPUT, DatasetConfig, load_config, plan_dataset, validate_config
+from .config import (DEFAULT_OUTPUT, DatasetConfig, load_config, plan_dataset,
+                     recipe_matches, validate_config)
 from .generation import generate_dataset, generate_multiscale_fields, make_queries, multiscale_spec
 from .loading import ScatteringData, inspect_dataset, load_dataset
 
 __all__ = [
     "DatasetConfig", "DEFAULT_OUTPUT", "ScatteringData", "generate_dataset",
     "generate_multiscale_fields", "inspect_dataset", "load_config", "load_dataset",
-    "make_queries", "multiscale_spec", "plan_dataset", "validate_config",
+    "make_queries", "multiscale_spec", "plan_dataset", "recipe_matches",
+    "validate_config",
 ]

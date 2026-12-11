@@ -24,7 +24,7 @@ import numpy as np
 from scipy import sparse
 
 from .config import DatasetConfig, load_config
-from .storage import read_json, sha256
+from ..utils.io import read_json, sha256
 
 __all__ = ["ScatteringData", "load_dataset", "inspect_dataset"]
 
@@ -82,7 +82,7 @@ class ScatteringData:
 
     def relative_l2(self, true: np.ndarray, pred: np.ndarray) -> np.ndarray:
         """Согласованная комплексная L2-ошибка относительно ``true``."""
-        from ..fem.solver import relative_l2
+        from ..utils.metrics import relative_l2
         return relative_l2(self.mass_matrix, true, pred)
 
     def to_neural_dataset(self):

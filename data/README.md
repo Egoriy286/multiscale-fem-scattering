@@ -39,6 +39,7 @@ python3 -m eem.datasets plan --output data/scattering_100x8 --n-frequencies 100
 | `completed.npy` | битовая карта завершённых групп частот |
 | `dataset_info.json` | размеры, split, диагностика солвера, sha256 всех файлов |
 | `multiscale/<spec>/` | крупные решения (`u_scat.npy`, `completed.npy`, `info.json`) для `n10_t2_m16` и т. п. |
+| `runs/<run>/` | обученные операторы (`pod.npz`, `model.pt`, `operator.json`, `metrics.json`) |
 
 `split` — 0 / 1 / 2 (train / validation / test). В режиме `static` split
 делается по частотам, в `variable` — по средам, поэтому одна частота или одна

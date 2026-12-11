@@ -19,17 +19,45 @@ F(v)   = ∫ (1 - alpha) ∇u_i·∇v̄ dx + k² ∫ (n - 1) u_i v̄ dx.
 
 | Модуль | Содержимое |
 | --- | --- |
+| [`fem/readers.py`](fem/readers.py) | чтение `.msh`: **gmsh** с physical surfaces/curves (по умолчанию) и DOLFINx; согласование порядка узлов |
 | [`fem/model.py`](fem/model.py) | сетка `FineMesh`, материалы `MaterialField`, элементные матрицы, правая часть, `FineScaleProblem` |
 | [`fem/solver.py`](fem/solver.py) | `HelmholtzSolver` (LU-кэш по паре материал/частота), локальные задачи, L2-нормы |
 | [`fem/multiscale.py`](fem/multiscale.py) | функции разбиения `χ`, спектральный базис Type 1/2, пролонгация `P`, Галёркин |
 | [`fem/mesh.py`](fem/mesh.py) | генерация/кэш сеток из `gmsfem/geo/scattering.geo`, копия эталонной сетки |
 | [`datasets/`](datasets) | рецепт, планирование, генерация, загрузка и инспекция датасетов |
+| [`pod/`](pod) | POD-базис в согласованной массе `M`: `encode`/`decode`, энергия, усечение |
+| [`sno/`](sno) | спектральные слои (Чебышёв/Фурье) и `SpectralNeuralOperator` (PyTorch) |
+| [`models/`](models) | `Encoder → SNO → Decoder`, обучение, оценка, сохранение; CLI `python3 -m eem.models` |
+| [`utils/`](utils) | самописные утилиты: метрики в норме `M`, атомарный ввод-вывод, split, seed, окружение |
 | [`viz.py`](viz.py) | рисунки: материалы, поля, ошибки, крупный базис, спектр, сходимость |
 | [`verify.py`](verify.py) | независимые проверки: DOLFINx/PETSc-решение, невязки, эталоны, аудит меток |
-| [`notebooks/`](notebooks) | ноутбуки для самопроверки: `fem_check.ipynb`, `dataset_check.ipynb` |
+| [`architecture.md`](architecture.md) | архитектура: слои, контракты, формулы POD/SNO, потери, артефакты |
+| [`notebooks/`](notebooks) | `fem_check.ipynb`, `dataset_check.ipynb`, `sno_check.ipynb` |
 
-Тяжёлые зависимости (`dolfinx`, `gmsh`, `petsc4py`) подключаются лениво:
-импорт пакета и планирование датасета работают без FEM-окружения.
+Тяжёлые зависимости (`dolfinx`, `gmsh`, `petsc4py`, `torch`) подключаются
+лениво: `import eem` не тянет ни FEM, ни PyTorch, а подмодули доступны как
+`eem.fem`, `eem.pod`, `eem.sno`, `eem.models`, `eem.datasets`, `eem.utils`,
+`eem.viz`, `eem.verify`.
+
+## Сетка: gmsh и physical surfaces
+
+`load_mesh(path, backend="auto" | "gmsh" | "dolfinx")`:
+
+* `"gmsh"` — чистый `gmsh`: material tag берётся из **physical surfaces**
+  (dim 2), внешняя граница — из **physical curves** (dim 1, теги 11..14).
+  DOLFINx, MPI и complex PETSc не нужны. Треугольник без physical surface —
+  ошибка, а не тихий пропуск.
+* `"dolfinx"` — `dolfinx.io.gmsh`; нумерация DOF как в сохранённых артефактах.
+* `"auto"` — DOLFINx, если он доступен, иначе gmsh.
+
+```python
+mesh = eem.fem.load_mesh("data/scattering_100x8/etal.msh", backend="gmsh")
+print(mesh.readout.physical_surfaces, mesh.readout.physical_curves)
+```
+
+Порядок узлов у читателей разный, поэтому сверки (сборка против DOLFINx,
+эталонные поля, аудит меток) переставляют массивы по координатам
+(`fem.readers.match_nodes`), а не полагаются на совпадение нумерации.
 
 ## Быстрый старт
 
@@ -76,6 +104,12 @@ open http://127.0.0.1:8888            # Jupyter Lab (внутри контейн
 * [`notebooks/dataset_check.ipynb`](notebooks/dataset_check.ipynb) — рецепт и
   план, генерация маленького датасета, поля и split, аудит меток (`eem` и
   независимо `DOLFINx`), крупные поля того же датасета и их ошибки.
+* [`notebooks/inference.ipynb`](notebooks/inference.ipynb) — только инференс:
+  загрузка запуска, поле по `k`/`θ` (с ползунками `ipywidgets`), сетка
+  запросов, необязательная сверка с МКЭ, сохранение `npz`.
+* [`notebooks/sno_check.ipynb`](notebooks/sno_check.ipynb) — POD-энкодер
+  (ранги, невязка усечения), обучение SNO, качество по split, карты ошибок,
+  сравнение с GMsFEM, сохранение и загрузка оператора.
 
 Без браузера (например, в CI):
 
@@ -122,10 +156,103 @@ viz.save_figure(figure, "figures/fields.png")
 | `check_dataset` | утечка split, конечность полей, метрика | — |
 | `label_audit`, `check_label_audit` | пересчёт меток датасета (`eem` = 0 побитово, `DOLFINx` ~`1e-14`) | `1e-14` |
 
+Обучение проверяется отдельно (`eem/tests/test_learning.py`): ортонормальность
+POD, тождество `‖u − mean‖² = ‖c‖² + ‖r‖²`, монотонность ошибки по рангу,
+формы и число параметров спектральных слоёв (Чебышёв и Фурье), падение потерь
+при обучении, совпадение потерь с метрикой поля, эквивалентность `save`/`load`.
+`eem/tests/test_readers.py` проверяет читатели сетки: physical surfaces
+становятся material tags, сетки gmsh и DOLFINx совпадают с точностью до
+перестановки узлов, оператор обоих путей совпадает до `1e-10`, а на эталонной
+сетке gmsh-путь воспроизводит сохранённое поле `gmsfem`.
+
 `check_independent_solution` использует другой путь целиком: UFL-формы
 вместо элементной сборки и LU в PETSc вместо `scipy.splu`. Совпадение двух
 реализаций до машинной точности и есть независимая проверка модели, знаков и
 граничного условия.
+
+## Нейрооператор: POD + SNO (encoder → model → decoder)
+
+```python
+import eem
+dataset = eem.datasets.load_dataset("data/scattering_100x8")
+
+basis = eem.pod.PODBasis.fit(dataset.u_scat[dataset.split_indices()[0]], rank=24,
+                             mass=dataset.mass_matrix)
+print(basis.rank, basis.truncation_error())     # сколько мод и какая невязка
+
+operator = eem.models.PODOperator.fit(dataset, eem.models.OperatorConfig(rank=24))
+print(operator.evaluate(dataset, "test")["mean"])
+operator.save("data/runs/sno_baseline")
+```
+
+* **POD-энкодер** — `eem.pod.PODBasis`: `Φ* M Φ = I`, коэффициенты
+  `c = Φ* M (u − mean)`, поэтому ошибка поля равна ошибке коэффициентов плюс
+  невязка усечения; матрица Грама и моды собираются блоками.
+* **SNO-модель** — `eem.sno.SpectralNeuralOperator`: спектральные свёртки,
+  диагональные в базисе Чебышёва (или Фурье) **по оси коэффициентов** (не по
+  сетке!); параметров `O(width²·modes)`. Это не второй POD: индекс POD-моды
+  упорядочен по энергии, поэтому усечение по нему физического смысла не имеет
+  — по умолчанию `spectral_modes=None` (то же, что `= rank`, без усечения), и
+  слой работает как плотное смешивание 24 коэффициентов. Абляция и
+  пояснения — [`architecture.md`, §4.1](architecture.md).
+* **Decoder** — обучаемый `Linear` в `(Re, Im)` коэффициентов плюс
+  аналитический POD-декодер `mean + Φc`.
+* **Потеря** — `sqrt((‖c − ĉ‖² + ‖r‖²)/‖u‖²)`, то есть ровно метрика поля; шаг
+  обучения не зависит от числа узлов.
+
+### Инференс
+
+Инференс — отдельный шаг, ему не нужны ни датасет, ни FEM-окружение (в
+процессе после `import eem.models` нет ни `dolfinx`, ни `gmsh`):
+
+```python
+import eem
+operator = eem.models.PODOperator.load("data/runs/sno")
+operator(1.5, 0.7)                      # поле u_s на узлах, (n, nodes)
+operator.coefficients(1.5, 0.7)         # 24 POD-коэффициента
+operator.predict_grid([1.2, 1.5, 1.8], np.linspace(0, 2*np.pi, 8, endpoint=False))
+                                        # (3, 8, nodes) — сетка запросов
+```
+
+```bash
+# бегущая строка инференса: любые k в [1,2] и любые направления
+python3 -m eem.models predict --run data/runs/sno \
+    --k 1.0:2.0:11 --theta 0:6.283185307179586:8 --output tmp/inference.npz
+
+# или по строкам датасета (проверка на test)
+python3 -m eem.models predict --run data/runs/sno \
+    --dataset data/scattering_100x8 --split test
+```
+
+Каталог запуска самодостаточен: `save` кладёт рядом с весами `geometry.npz`
+(узлы и треугольники), поэтому `operator.geometry()` строит карты полей без
+датасета; `load_geometry(directory)` читает то же напрямую.
+
+В JupyterLab (`make docker-up` → <http://127.0.0.1:8888>) для этого есть
+готовый ноутбук [`notebooks/inference.ipynb`](notebooks/inference.ipynb):
+меняете `K_QUERY`/`THETA_QUERY`, получаете поле и коэффициенты; ползунки
+`ipywidgets` пересчитывают кадр на месте (≈0,3 мс на поле, 18895 узлов).
+
+`predict` пишет `npz` с ключами `k`, `theta`, `u_scat` (complex128),
+`rank`, `pod_truncation` и JSON-сводку в stdout. Время одного поля на CPU —
+миллисекунды: 15 запросов × 18895 узлов считаются мгновенно, узкое место —
+только декодирование `mean + Φc` (`O(rank·nodes)`).
+
+CLI обучения и оценки:
+
+```bash
+make eem-train      # data/scattering_100x8 → data/runs/sno (150 эпох, ~40 с CPU)
+python3 -m eem.models train --dataset data/scattering_100x8 --output data/runs/sno \
+    --rank 24 --width 64 --depth 4 --modes 12 --epochs 200
+python3 -m eem.models evaluate --dataset data/scattering_100x8 --run data/runs/sno
+```
+
+Измеренный baseline (дефолт: `rank=24`, `width=64`, `depth=4`, `modes=24`,
+150 эпох, один CPU-поток, `data/scattering_100x8`): test mean **0,553 %**
+(median 0,459 %, p95 1,214 %, max 1,693 %) против GMsFEM `n=10, M=16` на тех
+же 128 запросах — **2,52 %**. Нижняя граница POD при `rank=24` — 0,015 %.
+Для усечённого `modes=12` тот же прогон давал 1,5–2,3 % — усечение по индексу
+POD-моды вредит, поэтому оно выключено по умолчанию.
 
 ## Датасеты в `data/`
 

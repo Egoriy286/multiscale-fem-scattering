@@ -10,7 +10,7 @@ import numpy as np
 
 from eem.datasets import (DatasetConfig, generate_dataset, inspect_dataset,
                           load_config, load_dataset, make_queries, plan_dataset)
-from eem.datasets.storage import group_split
+from eem.utils.splits import group_split
 from eem.tests.test_fem import HAVE_FEM
 
 SMALL = DatasetConfig(n_frequencies=5, n_directions=2, split_fractions=(0.6, 0.2, 0.2),

@@ -25,7 +25,8 @@ from scipy import linalg, sparse
 from scipy.sparse.linalg import splu
 
 from .model import FineMesh, FineScaleProblem, MaterialField, mass_matrix
-from .solver import HelmholtzSolver, local_matrices, relative_l2, residual_norm, solve_dirichlet
+from ..utils.metrics import relative_l2
+from .solver import HelmholtzSolver, local_matrices, residual_norm, solve_dirichlet
 
 __all__ = [
     "CoarseSpace", "MultiscaleSolver", "build_coarse_space", "coarse_p1_prolongation",

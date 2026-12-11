@@ -45,6 +45,7 @@ class DatasetConfig:
     split_fractions: tuple = (0.67, 0.17, 0.16)
     reference_mesh: bool = False
     quadrature_order: int = 8
+    mesh_backend: str = "auto"
 
     # -- нормализация ------------------------------------------------------
     def to_dict(self) -> dict:
@@ -86,6 +87,8 @@ def validate_config(config: DatasetConfig) -> DatasetConfig:
     _integer("seed", config.seed, 0)
     _integer("fixed_medium_id", config.fixed_medium_id, 0)
     _integer("quadrature_order", config.quadrature_order, 1)
+    if config.mesh_backend not in ("auto", "gmsh", "dolfinx"):
+        raise ValueError("mesh_backend должен быть 'auto', 'gmsh' или 'dolfinx'")
     if not (isinstance(config.h, Real) and not isinstance(config.h, bool)
             and np.isfinite(config.h) and config.h > 0):
         raise ValueError("h должно быть положительным конечным числом")
@@ -108,6 +111,13 @@ def validate_config(config: DatasetConfig) -> DatasetConfig:
     if train < 1 or validation < 1 or config.n_frequencies - train - validation < 1:
         raise ValueError("Доли split должны оставить непустые train/validation/test")
     return config
+
+
+def recipe_matches(saved: dict, config: DatasetConfig) -> bool:
+    """Совпадает ли сохранённый ``config.json`` с рецептом (недостающие — по умолчанию)."""
+    merged = dict(DatasetConfig().to_dict())
+    merged.update(saved)
+    return json.loads(json.dumps(merged)) == config.to_dict()
 
 
 def plan_dataset(config: DatasetConfig = DatasetConfig()) -> dict:
