@@ -8,9 +8,14 @@ from pathlib import Path
 
 import numpy as np
 
-from eem.pod import PODBasis
+from eem.pod import PODBasis, SVDBasis, load_basis
 from eem.tests.test_fem import HAVE_FEM
 from eem.utils.metrics import mass_norm2, relative_l2
+
+
+def sparse_mass(nodes: int):
+    from scipy import sparse
+    return sparse.identity(nodes, format="csr", dtype=np.float64)
 
 
 def synthetic_fields(samples: int = 24, nodes: int = 40, seed: int = 1) -> np.ndarray:
@@ -133,6 +138,71 @@ class SNOTests(unittest.TestCase):
 
 
 @unittest.skipUnless(HAVE_FEM, "нужен complex DOLFINx (контейнер dolfinx-complex)")
+class SVDBasisTests(unittest.TestCase):
+    """Покомпонентный SVD-базис: Re и Im раскладываются независимо."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.fields = synthetic_fields()
+        cls.mass = sparse_mass(len(cls.fields[0]))
+        cls.basis = SVDBasis.fit(cls.fields, rank=(6, 4), mass=cls.mass)
+
+    def test_component_ranks_and_length(self):
+        self.assertEqual(self.basis.rank_real, 6)
+        self.assertEqual(self.basis.rank_imag, 4)
+        self.assertEqual(self.basis.rank, 10)
+        self.assertEqual(self.basis.length, 6)
+        self.assertEqual(self.basis.encode(self.fields[0]).shape, (6,))
+
+    def test_orthonormality_and_roundtrip(self):
+        self.assertLess(self.basis.orthogonal_defect(), 1e-9)
+        decoded = self.basis.decode(self.basis.encode(self.fields))
+        self.assertLess(float(np.max(np.abs(decoded - self.fields))), 10.0)
+        # на обучающих снимках ошибка усечения совпадает с проекционной
+        self.assertLess(float(np.mean(self.basis.projection_error(self.fields))), 1e-1)
+
+    def test_norm_identity(self):
+        """‖u − mean‖² = ‖c_Re‖² + ‖c_Im‖² + ‖r⊥‖² — основа функции потерь."""
+        coefficients = self.basis.encode(self.fields)
+        centred = mass_norm2(self.mass, self.fields - self.basis.mean)
+        coefficients_norm = np.sum(np.abs(coefficients) ** 2, axis=1)
+        residual = mass_norm2(self.mass, self.fields - self.basis.reconstruct(self.fields))
+        np.testing.assert_allclose(centred, coefficients_norm + residual, rtol=1e-9, atol=1e-9)
+
+    def test_truncation_decreases_with_rank(self):
+        errors = [SVDBasis.fit(self.fields, rank=(rank, rank), mass=self.mass).truncation_error()
+                  for rank in (2, 4, 6, 8)]
+        self.assertTrue(all(later < earlier for earlier, later in zip(errors, errors[1:])), errors)
+
+    def test_save_load_and_dispatch(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "pod.npz"
+            self.basis.save(path)
+            restored = load_basis(path)
+            self.assertIsInstance(restored, SVDBasis)
+            self.assertEqual(restored.rank, self.basis.rank)
+            np.testing.assert_allclose(restored.encode(self.fields), self.basis.encode(self.fields))
+
+    def test_training_with_svd_basis(self):
+        from eem.datasets import DatasetConfig, generate_dataset
+        from eem.models import OperatorConfig, PODOperator
+        with tempfile.TemporaryDirectory() as directory:
+            dataset = generate_dataset(Path(directory) / "dataset",
+                                       DatasetConfig(n_frequencies=4, n_directions=2, h=0.1,
+                                                     n_coarse=20, quadrature_order=4,
+                                                     split_fractions=(0.5, 0.25, 0.25),
+                                                     seed=11, mesh_backend="gmsh"),
+                                       progress=None)
+            operator = PODOperator.fit(dataset, OperatorConfig(rank=6, rank_imag=4,
+                                                               spatial_basis="svd", width=8,
+                                                               depth=1, epochs=3, patience=3,
+                                                               seed=5), progress=None)
+            self.assertIsInstance(operator.basis, SVDBasis)
+            self.assertEqual(operator.coefficients(dataset.k0[0], dataset.theta[0]).shape,
+                             (1, operator.basis.length))
+            self.assertLess(operator.evaluate(dataset, "test")["mean"], 1.0)
+
+
 class OperatorTrainingTests(unittest.TestCase):
     """Сквозной тест: маленький датасет → обучение → предсказание → сохранение."""
 

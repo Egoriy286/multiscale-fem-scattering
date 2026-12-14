@@ -43,6 +43,12 @@ def _parser() -> argparse.ArgumentParser:
     train.add_argument("--modes", type=int, default=None, dest="spectral_modes",
                        help="усечение спектрального слоя (по умолчанию modes = rank)")
     train.add_argument("--basis", choices=("chebyshev", "fourier"), default="chebyshev")
+    train.add_argument("--spatial-basis", choices=("pod", "svd"), default="pod",
+                       help="pod: комплексный POD; svd: раздельные базисы Re/Im")
+    train.add_argument("--rank-imag", type=int, default=None,
+                       help="число мод мнимой части (только для --spatial-basis svd)")
+    train.add_argument("--no-center", action="store_true",
+                       help="не вычитать среднее (чистый SVD)")
     train.add_argument("--material-rank", type=int, default=0)
     train.add_argument("--epochs", type=int, default=200)
     train.add_argument("--batch-size", type=int, default=32)
@@ -78,6 +84,8 @@ def main(argv=None) -> int:
         dataset = load_dataset(args.dataset)
         config = OperatorConfig(rank=args.rank, width=args.width, depth=args.depth,
                                 spectral_modes=args.spectral_modes, basis=args.basis,
+                                spatial_basis=args.spatial_basis, rank_imag=args.rank_imag,
+                                center=not args.no_center,
                                 material_rank=args.material_rank, epochs=args.epochs,
                                 batch_size=args.batch_size, patience=args.patience,
                                 learning_rate=args.learning_rate, seed=args.seed)

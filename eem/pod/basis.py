@@ -54,6 +54,11 @@ class PODBasis:
         return int(self.mean.size)
 
     @property
+    def length(self) -> int:
+        """Длина таблицы коэффициентов (для POD совпадает с рангом)."""
+        return self.rank
+
+    @property
     def energy_ratio(self) -> np.ndarray:
         """Накопленная доля энергии мод (по убыванию)."""
         if self.total_energy <= 0:
@@ -66,7 +71,7 @@ class PODBasis:
     # -- построение --------------------------------------------------------
     @classmethod
     def fit(cls, fields, rank: int = 32, *, mass: sparse.spmatrix | None = None,
-            block: int = 128, seed: int = 2026,
+            block: int = 128, seed: int = 2026, center: bool = True,
             tolerance: float | None = None) -> "PODBasis":
         """Построить POD по снимкам ``fields`` формы ``(n_samples, nodes)``.
 
@@ -87,7 +92,8 @@ class PODBasis:
                 raise ValueError("Матрица масс не согласована с числом узлов")
             if np.iscomplexobj(mass):
                 raise ValueError("Нужна вещественная симметричная матрица масс")
-        mean = np.asarray(fields.mean(axis=0), dtype=np.complex128)
+        mean = (np.asarray(fields.mean(axis=0), dtype=np.complex128) if center
+                else np.zeros(nodes, dtype=np.complex128))
         total = 0.0
         for start in range(0, samples, block):
             chunk = cls._centred(fields, mean, start, start + block)
@@ -113,7 +119,8 @@ class PODBasis:
                                               / max(np.linalg.norm(gram), 1e-300)),
                        "samples": int(samples), "nodes": int(nodes),
                        "discarded_eigenvalue": float(values[keep[-1] + 1]) if len(keep) < len(values) else 0.0}
-        return cls(mean, modes, np.sqrt(values[keep]), mass, total, "gram", diagnostics)
+        return cls(mean, modes, np.sqrt(values[keep]), mass, total,
+                   "gram" if center else "svd", diagnostics)
 
     @staticmethod
     def _centred(fields, mean, start: int, stop: int) -> np.ndarray:
@@ -199,33 +206,45 @@ class PODBasis:
         return float(np.sqrt(max(self.total_energy - kept, 0.0) / self.total_energy))
 
     # -- хранение ----------------------------------------------------------
+    def to_arrays(self, prefix: str = "") -> dict:
+        """Поля базиса для ``.npz`` (``prefix`` — для покомпонентных базисов)."""
+        arrays = {f"{prefix}mean": self.mean, f"{prefix}modes": self.modes,
+                  f"{prefix}singular_values": self.singular_values,
+                  f"{prefix}total_energy": np.asarray(self.total_energy),
+                  f"{prefix}method": np.asarray(self.method)}
+        if self.mass is not None:
+            mass = self.mass.tocsr()
+            arrays.update({f"{prefix}mass_data": mass.data,
+                           f"{prefix}mass_indices": mass.indices,
+                           f"{prefix}mass_indptr": mass.indptr,
+                           f"{prefix}mass_shape": np.asarray(mass.shape)})
+        return arrays
+
+    @classmethod
+    def from_arrays(cls, archive, prefix: str = "") -> "PODBasis":
+        mass = None
+        if f"{prefix}mass_data" in archive:
+            mass = sparse.csr_matrix((archive[f"{prefix}mass_data"],
+                                      archive[f"{prefix}mass_indices"],
+                                      archive[f"{prefix}mass_indptr"]),
+                                     shape=tuple(archive[f"{prefix}mass_shape"]))
+        return cls(mean=archive[f"{prefix}mean"], modes=archive[f"{prefix}modes"],
+                   singular_values=archive[f"{prefix}singular_values"], mass=mass,
+                   total_energy=float(archive[f"{prefix}total_energy"]),
+                   method=str(archive[f"{prefix}method"]))
+
     def save(self, path: str | Path) -> Path:
         """Сохранить базис в ``.npz`` (среднее, моды, σ, масса)."""
         from ..utils.core import save_npz
         path = Path(path)
-        payload = dict(mean=self.mean, modes=self.modes, singular_values=self.singular_values,
-                       total_energy=np.asarray(self.total_energy), method=np.asarray(self.method))
-        if self.mass is not None:
-            mass = self.mass.tocsr()
-            payload.update(mass_data=mass.data, mass_indices=mass.indices,
-                           mass_indptr=mass.indptr, mass_shape=np.asarray(mass.shape))
-        save_npz(path, **payload)
+        save_npz(path, kind=np.asarray("pod"), **self.to_arrays())
         return path
 
     @classmethod
     def load(cls, path: str | Path) -> "PODBasis":
         """Прочитать базис, сохранённый :meth:`save`."""
-        path = Path(path)
-        with np.load(path, allow_pickle=False) as archive:
-            mass = None
-            if "mass_data" in archive.files:
-                mass = sparse.csr_matrix((archive["mass_data"], archive["mass_indices"],
-                                          archive["mass_indptr"]),
-                                         shape=tuple(archive["mass_shape"]))
-            return cls(mean=archive["mean"], modes=archive["modes"],
-                       singular_values=archive["singular_values"], mass=mass,
-                       total_energy=float(archive["total_energy"]),
-                       method=str(archive["method"]))
+        with np.load(Path(path), allow_pickle=False) as archive:
+            return cls.from_arrays(archive)
 
     def describe(self) -> dict:
         return {"rank": int(self.rank), "nodes": int(self.nodes), "method": self.method,

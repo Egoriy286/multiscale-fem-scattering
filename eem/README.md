@@ -26,7 +26,7 @@ F(v)   = ∫ (1 - alpha) ∇u_i·∇v̄ dx + k² ∫ (n - 1) u_i v̄ dx.
 | [`fem/solver.py`](fem/solver.py) | `HelmholtzSolver` (LU-кэш по паре материал/частота), локальные задачи, L2-нормы |
 | [`fem/multiscale.py`](fem/multiscale.py) | функции разбиения `χ`, спектральный базис Type 1/2, пролонгация `P`, Галёркин |
 | [`datasets/`](datasets) | рецепт, планирование, генерация, загрузка и инспекция датасетов |
-| [`pod/`](pod) | POD-базис в согласованной массе `M`: `encode`/`decode`, энергия, усечение |
+| [`pod/`](pod) | базисы в согласованной массе `M`: `PODBasis` (комплексный) и `SVDBasis` (`Re`/`Im` раздельно) |
 | [`sno/`](sno) | спектральные слои (Чебышёв/Фурье) и `SpectralNeuralOperator` (PyTorch) |
 | [`models/`](models) | `Encoder → SNO → Decoder`, обучение, оценка, сохранение; CLI `python3 -m eem.models` |
 | [`utils/core.py`](utils/core.py) | самописные утилиты: атомарный ввод-вывод, split по группам, seed, окружение |
@@ -200,6 +200,11 @@ operator.save("data/runs/sno_baseline")
   Абляция по `modes` и вывод — [`manual/main.pdf`](manual/main.pdf), §6.3.
 * **Decoder** — обучаемый `Linear` в `(Re, Im)` коэффициентов плюс
   аналитический POD-декодер `mean + Φc`.
+* **SVD-базис** — `eem.pod.SVDBasis` и `OperatorConfig(spatial_basis="svd")`:
+  раздельные базисы `Re u` и `Im u` (вариант SVD-SNO), ранги компонент
+  задаются отдельно (`rank`, `rank_imag`), `center=False` — чистый SVD без
+  вычитания среднего. Коэффициенты пакуются в одну комплексную таблицу
+  `c = c_re + i c_im`, поэтому модель, декодер и потеря не меняются.
 * **Потеря** — `sqrt((‖c − ĉ‖² + ‖r‖²)/‖u‖²)`, то есть ровно метрика поля; шаг
   обучения не зависит от числа узлов.
 
@@ -244,7 +249,9 @@ python3 -m eem.models predict --run data/runs/sno \
 CLI обучения и оценки:
 
 ```bash
-make eem-train      # data/scattering_100x8 → data/runs/sno (150 эпох, ~40 с CPU)
+make eem-train      # data/scattering_100x8 → data/runs/sno (150 эпох, ~25 с CPU)
+# покомпонентный SVD-базис вместо комплексного POD:
+python3 -m eem.models train --spatial-basis svd --rank 24 --rank-imag 24 --output data/runs/svd
 python3 -m eem.models train --dataset data/scattering_100x8 --output data/runs/sno
 python3 -m eem.models evaluate --dataset data/scattering_100x8 --run data/runs/sno
 ```
@@ -253,6 +260,9 @@ python3 -m eem.models evaluate --dataset data/scattering_100x8 --run data/runs/s
 150 эпох, один CPU-поток, `data/scattering_100x8`): test mean **0,553 %**
 (median 0,459 %, p95 1,214 %, max 1,693 %) против GMsFEM `n=10, M=16` на тех
 же 128 запросах — **2,52 %**. Нижняя граница POD при `rank=24` — 0,015 %.
+Покомпонентный SVD-базис (Re/Im по 24, те же 24 слота): **0,520 %** при
+невязке усечения 3,0e-4; без центрирования — 0,639 %; несимметричные ранги
+16/32 — 1,05 % (см. методичку, §5.5).
 Для усечённого `modes=12` тот же прогон давал 1,5–2,3 % — усечение по индексу
 POD-моды вредит, поэтому оно выключено по умолчанию.
 

@@ -17,8 +17,10 @@
 
 Сборка: :class:`Encoder` (признаки запроса → токены), :class:`EncoderModelDecoder`
 (SNO-стек, :mod:`eem.sno`), :class:`Decoder` (токены → коэффициенты POD).
-Метрика обучения и оценки — та же относительная L2-ошибка поля, что в
-:mod:`eem.utils.metrics`.
+Пространственный базис — :class:`eem.pod.PODBasis` (комплексный POD) или
+:class:`eem.pod.SVDBasis` (``OperatorConfig(spatial_basis="svd")``: раздельные
+базисы ``Re u`` и ``Im u``, вариант SVD-SNO). Метрика обучения и оценки — та же
+относительная L2-ошибка поля, что в :mod:`eem.utils.metrics`.
 """
 
 from __future__ import annotations

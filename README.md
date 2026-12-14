@@ -89,7 +89,7 @@ make docker-up
 make eem-data        # data/scattering_100x8: 100 частот × 8 направлений
 make eem-multiscale  # крупные (GMsFEM) поля в том же каталоге
 make eem-inspect
-make eem-test        # 45 тестов: сборка, невязки, эталоны, датасет, POD/SNO
+make eem-test        # 52 теста: сборка, невязки, эталоны, датасет, POD/SNO
 make eem-train       # обучить POD+SNO на data/scattering_100x8 (~25 с CPU)
 make eem-manual      # методичка: графики + LaTeX → eem/manual/main.pdf
 make eem-notebooks   # исполнить четыре ноутбука самопроверки
@@ -105,6 +105,10 @@ python3 -m eem.models predict --run data/runs/sno --k 1.0:2.0:11 --theta 0:6.283
 В ноутбуке: [`eem/notebooks/inference.ipynb`](eem/notebooks/inference.ipynb)
 (`make docker-up` → <http://127.0.0.1:8888>) — поле по `k`/`θ` с ползунками,
 сетка частот × направлений, карты ошибок, экспорт `npz`.
+Есть и вариант SVD-SNO: `OperatorConfig(spatial_basis="svd")` — раздельные
+базисы `Re u`/`Im u` (`eem.pod.SVDBasis`), test mean **0,520 %** на тех же
+24 слотах.
+
 Измеренный baseline на `data/scattering_100x8`: POD rank 24 + SNO
 (`width=64`, `depth=4`, `modes=24`, 150 эпох) даёт на test mean **0,553 %**
 относительной L2-ошибки поля (медиана 0,459 %, p95 1,214 %) против **2,52 %**

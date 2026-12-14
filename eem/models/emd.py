@@ -30,7 +30,7 @@ import numpy as np
 import torch
 from torch import nn
 
-from ..pod import PODBasis
+from ..pod import PODBasis, SVDBasis, load_basis
 from ..sno.spectral import SpectralNeuralOperator
 from ..utils.core import write_json
 from ..utils.metrics import mass_norm2, relative_l2
@@ -83,6 +83,9 @@ class OperatorConfig:
     width: int = 64
     depth: int = 4
     spectral_modes: int | None = None      # None → без усечения (равно rank)
+    spatial_basis: str = "pod"             # "pod" | "svd" (Re/Im раздельно)
+    rank_imag: int | None = None           # только для svd; None → = rank
+    center: bool = True                    # svd: центрировать компоненты
     basis: str = "chebyshev"
     material_rank: int = 0
     learning_rate: float = 5e-3
@@ -102,6 +105,12 @@ class OperatorConfig:
             raise ValueError("material_rank должен быть >= 0")
         if self.basis not in ("chebyshev", "fourier"):
             raise ValueError("basis должен быть 'chebyshev' или 'fourier'")
+        if self.spatial_basis not in ("pod", "svd"):
+            raise ValueError("spatial_basis должен быть 'pod' или 'svd'")
+        if self.rank_imag is not None:
+            if isinstance(self.rank_imag, bool) or not isinstance(self.rank_imag, int) \
+                    or self.rank_imag < 1:
+                raise ValueError("rank_imag должен быть целым >= 1 или None")
         if not self.learning_rate > 0:
             raise ValueError("learning_rate должен быть положительным")
         if self.patience < 1:
@@ -262,16 +271,16 @@ class PODOperator:
         started = perf_counter()
         fields = np.asarray(dataset.u_scat)[train_indices]
         if basis is None:
-            basis = PODBasis.fit(fields, rank=config.rank, mass=dataset.mass_matrix,
-                                 seed=config.seed)
+            basis = _fit_basis(config, fields, dataset.mass_matrix)
         elif basis.nodes != fields.shape[1]:
-            raise ValueError("Готовый POD-базис не согласован с сеткой датасета")
-        if basis.rank != config.rank:
-            # Фактический ранг POD может быть меньше запрошенного (нулевые моды);
-            # декодер и длина токенов должны совпадать именно с ним.
-            config = replace(config, rank=int(basis.rank))
+            raise ValueError("Готовый базис не согласован с сеткой датасета")
+        length = int(getattr(basis, "length", basis.rank))
+        if length != config.rank:
+            # Фактический ранг базиса может быть меньше запрошенного (нулевые
+            # моды); декодер и длина токенов совпадают именно с ним.
+            config = replace(config, rank=length)
             if config.rank < 1:
-                raise ValueError("POD не дал ни одной моды: проверьте снимки")
+                raise ValueError("базис не дал ни одной моды: проверьте снимки")
         normalizer: dict = {}
         material_basis = None
         if config.material_rank:
@@ -377,6 +386,8 @@ class PODOperator:
     def describe(self) -> dict:
         report = self.network.describe()
         report.update(config=self.config.to_dict(), pod_rank=int(self.basis.rank),
+                      spatial_basis=str(self.config.spatial_basis),
+                      basis_kind=type(self.basis).__name__, coefficient_length=int(self.basis.length),
                       pod_energy=float(self.basis.energy_ratio[-1]) if self.basis.rank else None,
                       pod_truncation=float(self.basis.truncation_error()),
                       orthogonality_defect=float(self.basis.orthogonal_defect()),
@@ -425,7 +436,7 @@ class PODOperator:
         directory = Path(directory).expanduser()
         payload = torch.load(directory / "model.pt", map_location="cpu", weights_only=False)
         config = OperatorConfig(**payload["config"]).validate()
-        operator = cls(config=config, basis=PODBasis.load(directory / "pod.npz"), network=None,
+        operator = cls(config=config, basis=load_basis(directory / "pod.npz"), network=None,
                        normalizer={key: np.asarray(value, dtype=np.float64)
                                    for key, value in payload["normalizer"].items()},
                        material_basis=(PODBasis.load(directory / "material_pod.npz")
@@ -442,6 +453,15 @@ def train_operator(dataset, **kwargs) -> PODOperator:
 # --------------------------------------------------------------------------
 # Вспомогательные функции
 # --------------------------------------------------------------------------
+def _fit_basis(config: OperatorConfig, fields, mass) -> PODBasis | SVDBasis:
+    """Пространственный базис: POD по комплексному полю или покомпонентный SVD."""
+    if config.spatial_basis == "svd":
+        return SVDBasis.fit(fields, rank=(config.rank, config.rank_imag or config.rank),
+                            mass=mass, seed=config.seed, center=config.center)
+    return PODBasis.fit(fields, rank=config.rank, mass=mass, seed=config.seed,
+                        center=config.center)
+
+
 def _split(dataset, split) -> np.ndarray:
     if isinstance(split, str):
         if split not in SPLIT_NAMES:

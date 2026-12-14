@@ -128,7 +128,9 @@ class SpectralNeuralOperator(nn.Module):
         self.length = _positive_int(length, "length")
         self.width = _positive_int(width, "width")
         self.depth = _positive_int(depth, "depth")
-        self.modes = _positive_int(modes, "modes")
+        # эффективное число мод: у rfft частот вдвое меньше, чем отсчётов
+        usable = self.length // 2 + 1 if basis == "fourier" else self.length
+        self.modes = min(_positive_int(modes, "modes"), usable)
         self.basis = basis
         if lift not in ("linear", "shared"):
             raise ValueError("lift должен быть 'linear' или 'shared'")
