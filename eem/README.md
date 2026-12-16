@@ -230,7 +230,8 @@ operator.save("data/runs/sno_baseline")
   `activation="gelu"` (по умолчанию) и `"sine"` (вариант исходной серии).
   Подробности, воспроизведение модели из `multiscale_sample_study`,
   сравнение активаций, численные результаты для `k∈[0,2]`, `[0,6]`, `[0,20]`
-  и запуск —
+  (включая fine-support rank 192: 2,22/1,93/2,93% у eem-модели с нуля
+  и 1,71/1,16/1,88% у highk prior+transfer) и запуск —
   [`multiscale-sno/README.md`](multiscale-sno/README.md).
 
 ### Инференс

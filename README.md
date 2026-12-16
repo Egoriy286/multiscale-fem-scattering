@@ -121,6 +121,12 @@ python3 -m eem.models predict --run data/runs/sno --k 1.0:2.0:11 --theta 0:6.283
 ограничения среднего/высокого диапазона — в
 [`eem/multiscale-sno/README.md`](eem/multiscale-sno/README.md).
 
+На fine-support датасете (122 137 узлов, rank 192) eem MultiscaleSNO,
+обученный с нуля, даёт на test mean 2,22% / 1,93% / 2,93% на
+`k∈[0,2]` / `[0,6]` / `[0,20]`; готовая highk-модель с low-k prior и
+transfer — 1,71% / 1,16% / 1,88%. Это устраняет POD-ограничение
+грубосеточного фиксированного-rank протокола.
+
 Измеренный baseline на `data/scattering_100x8`: POD rank 24 + SNO
 (`width=64`, `depth=4`, `modes=24`, 150 эпох) даёт на test mean **0,553 %**
 относительной L2-ошибки поля (медиана 0,459 %, p95 1,214 %) против **2,52 %**

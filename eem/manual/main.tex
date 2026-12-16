@@ -879,12 +879,51 @@ $[0,20]$ & $97{,}47\pm0{,}09$ & $99{,}24\pm0{,}01$ & $\mathbf{90{,}85\pm0{,}86}$
 1000 эпохами уменьшает его ошибку до $35{,}20\%$, но разрыв сохраняется.
 На $[0,6]$ и $[0,20]$ уже сам POD-пол при фиксированных рангах равен
 десяткам процентов, поэтому эти строки характеризуют ограничение
-представления, а не предельное качество архитектуры. Для контекста: в
-\texttt{highk\_svd\_gmsfem} (CG3-эталон, ранг 192, перенос, $N=2000$)
-сохранённый \texttt{experiments/highk\_svd\_gmsfem/results/per\_k.csv} даёт на тех же поддиапазонах $1{,}71\%$,
-$1{,}16\%$ и $1{,}88\%$; это другой протокол сетки, ранга и переноса.
-Результаты и полные истории лежат в
+представления, а не предельное качество архитектуры. Результаты и полные истории лежат в
 \texttt{eem/multiscale-sno/results/bands.json}.
+
+\subsection{Мелкая сетка и ранг 192}\label{sec:msno-fine}
+
+Чисто eem-поля на равномерной reference-сетке ($h\approx0{,}02$, 53\,246
+узлов), 300 частотах $\times$ 8 направлений и 201 train-частоте всё ещё
+дают тестовый POD-пол $22{,}6\%$ при ранге 256 на $[0,20]$. Поэтому для
+исправления использован проверенный fine-support датасет
+\texttt{highk\_svd\_gmsfem}: та же геометрия и материал, 122\,137 узлов,
+2000/200/200 train/validation/test, $\theta=0$, $k\in[0{,}05;20]$ и
+train-only комплексный POD ранга 192 (CG3-эталон на P1 support-сетке).
+Модель \texttt{eem.sno.MultiscaleSNO} (R=192, J=8, W=8, D=4, sine) обучена
+с нуля 300 эпох, batch 50, Adam $\mathrm{lr}=10^{-3}$, weight decay
+$10^{-4}$, seed 11, на MPS; без low-k prior и без переноса декодера.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Fine-support протокол, средняя тестовая относительная L2-ошибка,
+проценты. eem-модель — один seed, 20/60/200 test-случая по диапазонам;
+highk-строка — N=2000, три seed, 60/180/600 случаев. POD-пол — ошибка
+проекции на тот же train-POD ранга 192.}\label{tab:msno-fine}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Модель / протокол & $[0,2]$ & $[0,6]$ & $[0,20]$\\
+\midrule
+eem MultiscaleSNO, from scratch & 2{,}22 & 1{,}93 & 2{,}93\\
+\texttt{highk\_svd\_gmsfem}, prior + transfer & 1{,}71 & 1{,}16 & 1{,}88\\
+POD-пол ранга 192 & 1{,}18 & 0{,}43 & 0{,}21\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Это устраняет ограничение исходных $55{,}68/89{,}08/97{,}47\%$:
+representation floor больше не мешает, а eem-модель с нуля подходит к
+готовой highk-модели на $0{,}5$--$1{,}1$ п.п. Медианы теста
+$0{,}29/0{,}45/0{,}54\%$, p95 $4{,}47/7{,}22/14{,}48\%$: средние поднимают
+редкие трудные частоты. Highk-строка использует тот же оператор, но с
+low-k prior и transfer; она посчитана по сохранённому
+\texttt{experiments/highk\_svd\_gmsfem/results/per\_k.csv}.
+Fine-support данные и кэш не входят в Git; они лежат в
+\texttt{experiments/highk\_svd\_gmsfem} и генерируются командами
+highk-эксперимента. Результаты — в
+\texttt{eem/multiscale-sno/results/fine\_protocol.json}.
 
 % -------------------------------------------------------------------------
 \section{Численные результаты}\label{sec:results}
@@ -1063,6 +1102,7 @@ $\mathcal L$ & функция потерь~\eqref{eq:loss}\\
 \texttt{make eem-notebooks} & прогоняет пять ноутбуков самопроверки\\
 \texttt{models predict} & инференс без МКЭ: поля по $(k,\theta)$\\
 \texttt{multiscale-sno/bands.py} & три диапазона $k$: обучение и \texttt{results/bands.json}\\
+\texttt{fine\_protocol.py} & fine-support rank 192: обучение и отчёт\\
 \bottomrule
 \end{tabular}
 \end{center}

@@ -307,6 +307,13 @@ class BandStudyTests(unittest.TestCase):
                 self.assertIn("test_mean_pct", model)
                 self.assertTrue(np.isfinite(model["test_mean_pct"]["mean"]))
 
+        fine = json.loads((REPO / "eem/multiscale-sno/results/fine_protocol.json").read_text(
+            encoding="utf-8"))
+        self.assertIn("evaluation", fine)
+        self.assertIn("reference_highk", fine)
+        self.assertEqual(set(fine["evaluation"]["test"]["by_band"]),
+                         {"low", "mid", "high"})
+
 
 if __name__ == "__main__":
     unittest.main()
