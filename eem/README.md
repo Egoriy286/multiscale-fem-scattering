@@ -11,7 +11,7 @@ a(u, v) = ∫ alpha ∇u·∇v̄ dx - k² ∫ n u v̄ dx - i k ∮_∂Ω u v̄ d
 F(v)   = ∫ (1 - alpha) ∇u_i·∇v̄ dx + k² ∫ (n - 1) u_i v̄ dx.
 ```
 
-Полное изложение — методичка [`manual/main.pdf`](manual/main.pdf)
+Полное изложение — методичка [`manual/main.pdf`](manual/main.pdf), версия 1.0
 (исходник [`manual/main.tex`](manual/main.tex), сборка `make eem-manual`):
 постановка, МКЭ, GMsFEM, POD в массе, SNO, архитектура и численные результаты.
 Нумерация тегов материалов и CAD совпадают с `gmsfem`, поэтому числа

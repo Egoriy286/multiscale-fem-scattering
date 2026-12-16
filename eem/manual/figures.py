@@ -2,6 +2,8 @@
 
 Пишет PDF-файлы в ``eem/manual/figures/``. Нужны датасет
 ``data/scattering_100x8`` и обученный запуск ``data/runs/sno``.
+Fine-support рисунок строится по сохранённому
+``eem/multiscale-sno/results/fine_protocol.json``.
 """
 
 from __future__ import annotations
@@ -36,6 +38,51 @@ def save(figure, name: str) -> None:
     figure.savefig(OUTPUT / f"{name}.pdf")
     plt.close(figure)
     print("записан", OUTPUT / f"{name}.pdf")
+
+
+def save_fine_protocol():
+    """Рисунок и краткая сводка по fine-support протоколу ранга 192."""
+    path = REPO / "eem/multiscale-sno/results/fine_protocol.json"
+    if not path.exists():
+        print("пропущен fine-support: нет", path)
+        return None
+    results = json.loads(path.read_text(encoding="utf-8"))
+    bands = ("low", "mid", "high")
+    test = results["evaluation"]["test"]["by_band"]
+    floor = results["projection_floor"]["test"]["by_band"]
+    reference = results["reference_highk"]["by_band"]
+    series = (
+        ("eem MultiscaleSNO, с нуля", [test[b]["mean_pct"] for b in bands], "C0"),
+        ("highk, prior + transfer", [reference[b]["mean_pct"] for b in bands], "C1"),
+        ("POD-пол r=192", [floor[b]["mean_pct"] for b in bands], "C2"),
+    )
+    figure, ax = plt.subplots(figsize=(7.0, 3.2))
+    x = np.arange(len(bands))
+    width = 0.26
+    for offset, (label, values, color) in enumerate(series):
+        positions = x + (offset - 1) * width
+        ax.bar(positions, values, width, label=label, color=color)
+        for position, value in zip(positions, values):
+            ax.text(position, value + 0.04, f"{value:.2f}", ha="center",
+                    va="bottom", fontsize=6)
+    ax.set_xticks(x)
+    ax.set_xticklabels([r"$k\in[0,2]$", r"$k\in[0,6]$", r"$k\in[0,20]$"])
+    ax.set_xlabel("диапазон")
+    ax.set_ylabel("средняя тестовая ошибка, %")
+    ax.set_title("Fine-support, ранг 192")
+    ax.set_ylim(0, 1.18 * max(max(values) for _, values, _ in series))
+    ax.grid(alpha=0.3, axis="y")
+    ax.legend(fontsize=7, ncol=3, loc="upper center", bbox_to_anchor=(0.5, -0.2),
+              frameon=False)
+    save(figure, "fine_protocol")
+    return {
+        "source": "eem/multiscale-sno/results/fine_protocol.json",
+        "test_mean_pct": {b: test[b]["mean_pct"] for b in bands},
+        "test_median_pct": {b: test[b]["median_pct"] for b in bands},
+        "test_p95_pct": {b: test[b]["p95_pct"] for b in bands},
+        "projection_floor_test_mean_pct": {b: floor[b]["mean_pct"] for b in bands},
+        "reference_highk_mean_pct": {b: reference[b]["mean_pct"] for b in bands},
+    }
 
 
 def main() -> int:
@@ -142,6 +189,9 @@ def main() -> int:
         large = np.load(coarse, mmap_mode="r")
         summary["gmsfem"] = float(np.mean(relative_l2(dataset.mass_matrix, fields[test],
                                                      np.asarray(large)[test])))
+    fine = save_fine_protocol()
+    if fine is not None:
+        summary["fine_protocol"] = fine
     (OUTPUT / "summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
     print(json.dumps(summary, indent=2, ensure_ascii=False))
     return 0

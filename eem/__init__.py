@@ -43,7 +43,7 @@ from __future__ import annotations
 
 import importlib
 
-__version__ = "0.4.0"
+__version__ = "1.0.0"
 
 _SUBMODULES = ("fem", "datasets", "pod", "sno", "models", "utils", "viz", "verify", "gmsfem")
 

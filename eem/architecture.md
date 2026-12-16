@@ -1,7 +1,8 @@
 # Архитектура пакета `eem`
 
 Полное описание с формулами и выводами — методичка
-[`manual/main.pdf`](manual/main.pdf) (исходник [`manual/main.tex`](manual/main.tex)).
+[`manual/main.pdf`](manual/main.pdf), версия 1.0
+(исходник [`manual/main.tex`](manual/main.tex)).
 Здесь — карта кода и контракты.
 
 ```

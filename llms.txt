@@ -16,7 +16,7 @@
 - [eem package](eem/README.md): FEM model and solver (gmsh reader with physical surfaces), GMsFEM coarse space, dataset generation into `data/`, POD and component-wise SVD bases, spectral SNO, multiscale coefficient SNO and encoder-model-decoder training, `eem.viz` figures and `eem.verify` independent DOLFINx/PETSc checks.
 - [multiscale SNO project](eem/multiscale-sno/README.md): `MultiscaleSNO` with `J` scaled branches, activation ablation (gelu vs sine), matched single-branch check, runner, notebook, coarse band diagnostics, and fine-support rank-192 retraining (band means about 1.7-2.9% on k in [0,2], [0,6], [0,20]).
 - [eem architecture](eem/architecture.md): layer map and data contracts.
-- [eem manual](eem/manual/main.pdf): methodical write-up (LaTeX source in eem/manual/main.tex): Helmholtz problem, P1 FEM, GMsFEM, POD in the mass, spectral neural operators, multiscale SNO, encoder-model-decoder, numerical results, references.
+- [eem manual](eem/manual/main.pdf), version 1.0: methodical write-up (LaTeX source in eem/manual/main.tex): Helmholtz problem, P1 FEM, GMsFEM, POD in the mass, spectral neural operators, multiscale SNO, fine-support rank-192 results, encoder-model-decoder, numerical results, references.
 - [Self-check notebooks](eem/notebooks): fem_check, dataset_check, sno_check and inference walkthroughs.
 - [Lab templates](templates/README.md): preparatory labs 4 and 6.
 - [Paper](paper/svd_sno_revision_2026-11-06/README.md): current three-method study and reproduction.
