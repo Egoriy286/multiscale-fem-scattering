@@ -314,6 +314,19 @@ class BandStudyTests(unittest.TestCase):
         self.assertEqual(set(fine["evaluation"]["test"]["by_band"]),
                          {"low", "mid", "high"})
 
+        diagnostics = json.loads(
+            (REPO / "eem/multiscale-sno/results/fine_diagnostics.json").read_text(
+                encoding="utf-8"))
+        self.assertEqual(diagnostics["test"]["samples"], 200)
+        self.assertEqual(len(diagnostics["test"]["k"]), 200)
+        self.assertEqual(set(diagnostics["test"]["highk_n2000_error_pct"]),
+                         {"11", "29", "47"})
+        for errors in diagnostics["test"]["highk_n2000_error_pct"].values():
+            self.assertEqual(len(errors), 200)
+        self.assertAlmostEqual(
+            diagnostics["statistics"]["eem"]["mean_pct"],
+            fine["evaluation"]["test"]["overall"]["mean_pct"], places=12)
+
 
 if __name__ == "__main__":
     unittest.main()

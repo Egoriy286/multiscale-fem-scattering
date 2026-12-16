@@ -85,7 +85,7 @@ prior и без переноса декодера. Ошибки ниже — с�
 
 | Модель / протокол | `[0,2]` | `[0,6]` | `[0,20]` |
 | --- | ---: | ---: | ---: |
-| eem MultiscaleSNO, from scratch (1 seed) | 2,22 | 1,93 | 2,93 |
+| eem MultiscaleSNO, с нуля (1 seed) | 2,22 | 1,93 | 2,93 |
 | highk_svd_gmsfem best, N=2000 (prior+transfer, 3 seed) | 1,71 | 1,16 | 1,88 |
 | POD-пол ранга 192, test | 1,18 | 0,43 | 0,21 |
 
@@ -102,10 +102,18 @@ Fine-support датасет и кэш лежат в `experiments/highk_svd_gmsfe
 
 ```bash
 python3 eem/multiscale-sno/fine_protocol.py
+python3 eem/multiscale-sno/fine_diagnostics.py
 ```
 
 Результаты и полная история — [`results/fine_protocol.json`](results/fine_protocol.json)
 и [`results/fine_protocol.csv`](results/fine_protocol.csv).
+По-запросные ошибки test-полей (eem-модель, highk N=2000 по трём seed и
+POD-пол) — в [`results/fine_diagnostics.json`](results/fine_diagnostics.json);
+скрипт сверяет пересчитанные средние с `fine_protocol.json`. По ним в
+методичке строятся графики обучения/data efficiency и профиля ошибки по
+`k`. Скрипт требует локальный checkpoint fine-эксперимента
+`data/runs/multiscale_sno_fine/seed_11/model.pt` и fine-support данные
+highk.
 
 ## Грубосеточная диагностика: диапазоны `k` (h=0.04, rank 20/24)
 
@@ -221,7 +229,7 @@ field = restored(1.5, 0.7)          # поле u_s на узлах сетки
 активации, валидация конфигурации, масштаб выхода, совпадение train-loss с
 FEM-метрикой, обучение, сохранение/загрузка и совместимость с историческим
 checkpoint'ом, служебные функции трёхдиапазонного отчёта и наличие
-fine-результатов. Полный набор `eem` включает 31 тест, требующий complex
+fine-результатов и per-case диагностик. Полный набор `eem` включает 31 тест, требующий complex
 DOLFINx, и пропускает их вне контейнера.
 
 ## Файлы
@@ -236,5 +244,7 @@ DOLFINx, и пропускает их вне контейнера.
 | [`results/bands.json`](results/bands.json), [`results/bands.csv`](results/bands.csv) | численные результаты и истории |
 | [`fine_protocol.py`](fine_protocol.py) | fine-support rank 192: переобучение и отчёт |
 | [`results/fine_protocol.json`](results/fine_protocol.json), [`results/fine_protocol.csv`](results/fine_protocol.csv) | fine-результаты и история |
+| [`fine_diagnostics.py`](fine_diagnostics.py) | fine-support: по-запросные test-ошибки для графиков |
+| [`results/fine_diagnostics.json`](results/fine_diagnostics.json) | eem/highk/POD per-case ошибки и сводка |
 | [`multiscale_sno.ipynb`](multiscale_sno.ipynb) | рабочее демо |
 | [`../manual/main.pdf`](../manual/main.pdf) | методичка, раздел «Многомасштабный SNO» |

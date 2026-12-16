@@ -8,6 +8,7 @@
 \usepackage{amsmath,amssymb,amsthm}
 \usepackage{booktabs,graphicx,caption,microtype,xcolor}
 \usepackage{enumitem}
+\usepackage{array}
 \usepackage{fancyhdr}
 \usepackage{tikz}
 \usetikzlibrary{positioning,arrows.meta}
@@ -104,6 +105,11 @@ $1{,}88\%$, POD-пол ранга 192 — $1{,}18\%$, $0{,}43\%$ и $0{,}21\%$. 
 ($55{,}68/89{,}08/97{,}47\%$ при фиксированных рангах 20/24 на грубой
 сетке).
 
+Версия 1.0 также дополнена диагностическими графиками — кривыми обучения,
+эффективностью по числу запросов, профилем ошибки по $k$, распределениями
+и parity-графиками — и расширенным обзором современной литературы по
+операторному обучению и волновым задачам.
+
 Fine-support метки и POD-базис имеют происхождение
 \texttt{highk\_svd\_gmsfem}; веса \texttt{eem}-модели обучены с нуля, без
 переноса. Полностью end-to-end \texttt{eem}-протокол на fine-support
@@ -165,7 +171,47 @@ $(k,\theta)\mapsto$ коэффициенты POD, работающее без М
 основного \texttt{eem}-эксперимента получены запуском из
 приложения~\ref{app:commands} и сохранены в файле \texttt{summary.json}
 каталога \texttt{eem/manual/figures}; результаты многомасштабного SNO —
-в \texttt{bands.json} и \texttt{fine\_protocol.json}.
+в \texttt{bands.json}, \texttt{fine\_protocol.json} и
+\texttt{fine\_diagnostics.json}.
+
+\subsection{Место в литературе и современные диагностики}\label{sec:related}
+
+Пособие относится к операторному обучению: сеть приближает отображение
+между функциями (или их коэффициентами), а не между конечномерными
+векторами. DeepONet~\cite{lu2021} использует архитектуру branch--trunk,
+FNO~\cite{li2021} — спектральные свёртки, SNO~\cite{fanaskov2022} —
+разложение по оси коэффициентов; общий формализм и приложения к уравнениям
+в частных производных собраны в~\cite{kovachki2023}. Подход с
+POD-коэффициентами и нейросетевой регрессией известен давно
+~\cite{hesthaven2018}; здесь он сочетается с многомасштабной архитектурой и
+контролируемым POD-полом. Физически информированные варианты
+~\cite{raissi2019,wang2021} заменяют метки невязкой уравнения; в нашем
+протоколе обучение идёт по МКЭ-меткам, поэтому такие методы — дополнение,
+а не прямой конкурент. Существенно, что среда и геометрия фиксированы:
+проверяется интерполяция по $(k,\theta)$, а не обобщение на новые среды.
+
+Многомасштабная линия представлена GMsFEM~\cite{efendiev2009,efendiev2013};
+гибрид GMsFEM-NO~\cite{rudikov2026} учит локальное спектральное
+подпространство вместо решения задач на собственные значения. Для
+акустического рассеяния развиваются физически и геометрически
+информированные DeepONet~\cite{nair2025}, мета-солверы, обученные на
+задаче без рассеивателей~\cite{lee2025}, и физически информированный
+оператор для обратной задачи Гельмгольца~\cite{barlogis2026}. Эти работы
+обычно варьируют геометрию или среду; наше сравнение дополняет их
+fine-support экспериментом с фиксированной геометрией, явными МКЭ-метками
+и ранговым POD-полом. Числа из~\cite{nair2025,lee2025,barlogis2026}
+напрямую с таблицами пособия не сравниваются.
+
+Современные бенчмарки требуют проверки на удержанных параметрах,
+нескольких seed и явных baseline~\cite{lu2022,takamoto2022,ohana2024};
+правила ясной и не вводящей в заблуждение графики собраны
+в~\cite{rougier2014}. Версия 1.0 следует этой практике:
+рисунки~\ref{fig:fine-training} и~\ref{fig:fine-profile} показывают
+обучение, эффективность по данным, профиль ошибки по $k$ и распределения,
+а рисунок~\ref{fig:baseline-diagnostics} — parity и сравнение
+распределений для SNO и GMsFEM. Новые рисунки используют векторный PDF,
+палитру Okabe--Ito и логарифмическую шкалу там, где ошибки различаются на
+порядки.
 
 % -------------------------------------------------------------------------
 \section{Постановка задачи}\label{sec:problem}
@@ -355,7 +401,7 @@ $\mathrm{PPW}\ge10$ — минимум, $20$ — комфорт.
 % -------------------------------------------------------------------------
 \section{Многомасштабная редукция: GMsFEM}\label{sec:gmsfem}
 
-GMsFEM~\cite{efendiev2013} строит малый базис, приспособленный к среде.
+GMsFEM~\cite{efendiev2009,efendiev2013} строит малый базис, приспособленный к среде.
 Квадрат делится на $n_{\rm c}\times n_{\rm c}$ крупных ячеек
 (рисунок~\ref{fig:material} справа), и на каждой крупной вершине $\mathbf
 x_i$ вводится функция разбиения единицы $\chi_i$ — «шапка» на крупной
@@ -414,7 +460,8 @@ GMsFEM — «физическая» редукция: базис вычисля�
 $\bar u$ — их среднее, $X=(u_1-\bar u,\dots,u_n-\bar u)^{\T}$ — матрица
 $n\times N$. Ищем ортонормированный в $\ip{a}{b}_M=a^{*}Mb$ базис
 $\Phi=(\phi_1,\dots,\phi_r)$, минимизирующий суммарную ошибку проекции
-(метод Sirovich~\cite{sirovich1987}; его связь с SVD — в~\cite{halko2011}).
+(метод Sirovich~\cite{sirovich1987}; обзор и приложения —
+в~\cite{berkooz1993}, связь с SVD — в~\cite{halko2011}).
 
 Подстановка $\phi=\sum_i \beta_i(u_i-\bar u)$ в условие стационарности даёт
 обобщённую задачу размера $n\times n$:
@@ -967,6 +1014,52 @@ Fine-support данные и кэш не входят в Git; они лежат 
 highk-эксперимента. Результаты — в
 \texttt{eem/multiscale-sno/results/fine\_protocol.json}.
 
+Кривые обучения и эффективность по числу запросов показаны на
+рисунке~\ref{fig:fine-training}. Модель с нуля (а) выходит на плато:
+validation повторяет train, лучшая эпоха — 295. На (б) highk-кривая
+использует фиксированный low-k prior из 1000 запросов; по оси отложено
+общее число уникальных запросов, полоса — min--max по трём seed. Звезда —
+отдельная точка eem-модели, обученной с нуля на 2000 high-k запросах без
+prior. При равном бюджете 2000 запросов transfer-модель (1000 low-k +
+1000 high-k) даёт $2{,}72\%$ на том же тесте, а eem с нуля на 2000
+high-k — $2{,}93\%$; при 3000 запросах highk-модель достигает $1{,}88\%$.
+Это отделяет эффект low-k prior от эффекта объёма данных.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{figures/fine_training_efficiency.pdf}
+\caption{Fine-support: (а) train/validation-кривые eem-модели, обученной с
+нуля (seed 11), пунктир — лучшая эпоха 295; (б) тестовая ошибка
+highk-модели в зависимости от общего числа обучающих запросов (1000 low-k
+prior + $N$ high-k), полоса — min--max по трём seed; звезда — eem-модель
+без prior (2000 high-k запросов). В (а) шкала логарифмическая.}
+\label{fig:fine-training}
+\end{figure}
+
+Ту же ошибку по частоте и распределение по тестовым запросам показывает
+рисунок~\ref{fig:fine-profile}. Средние $2{,}93\%$ определяются редкими
+трудными частотами: медиана теста равна $0{,}54\%$, а отдельные запросы
+достигают десятков процентов. Для highk-модели приведены среднее и
+полоса min--max по трём seed; eem-модель обучена с одним seed. В (б)
+распределения highk показаны по seed отдельно; ромб — среднее, ящик —
+квартили. Ось ординат логарифмическая.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{figures/fine_error_profile.pdf}
+\caption{Fine-support тест, 200 полей: (а) относительная L2-ошибка как
+функция $k$ для eem-модели, highk-модели (среднее и min--max по трём
+seed) и POD-пола ранга 192; вертикальные пунктирные линии — $k=2$ и
+$k=6$; (б) распределения ошибок, highk — по seed отдельно. Шкала по
+вертикали логарифмическая.}
+\label{fig:fine-profile}
+\end{figure}
+
+По-запросные ошибки пересчитаны скриптом \texttt{fine\_diagnostics.py} и
+сохранены в \texttt{eem/multiscale-sno/results/fine\_diagnostics.json};
+пересчитанные средние совпадают с \texttt{fine\_protocol.json} с точностью
+до $10^{-9}$ процентного пункта.
+
 % -------------------------------------------------------------------------
 \section{Численные результаты}\label{sec:results}
 
@@ -999,6 +1092,24 @@ POD-усечение при $r=24$ & $0{,}015\%$ & --- & --- & ---\\
 интерполируется, но направления $\theta$ попадают в новые комбинации.
 Валидация хуже теста из-за меньшего объёма (136 против 128 полей) и
 попадания крайних частот.
+
+Средние в таблице дополнены распределениями на тех же 128 тестовых полях
+(рисунок~\ref{fig:baseline-diagnostics}). На (а) для каждого поля
+сопоставлены максимальные амплитуды эталона и прогнозов eem SNO и GMsFEM,
+на (б) — ящичные диаграммы относительной комплексной ошибки. SNO даёт
+заметно более узкое распределение; у GMsFEM больше разброс и тяжелее
+хвост. Parity по максимальной амплитуде — дополнительная диагностика,
+а не замена комплексной L2-метрике: фазовая ошибка в неё не входит.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\textwidth]{figures/baseline_diagnostics.pdf}
+\caption{Стандартный eem-протокол, 128 тестовых полей: (а) parity по
+максимальной амплитуде $\max|u_s|$; (б) распределения относительной
+комплексной L2-ошибки, шкала логарифмическая. В (б) ящик — квартили,
+ромб — среднее. SNO обучен с одним seed; GMsFEM и POD-проекция
+детерминированы.}\label{fig:baseline-diagnostics}
+\end{figure}
 
 \begin{figure}[t]
 \centering
@@ -1067,6 +1178,9 @@ $6\cdot10^{-15}$ для $K,M_n,M_0,S_\alpha,B$;
 \item поле, посчитанное пакетом, против сохранённого независимого эталона
 (\texttt{fields.npz} из \texttt{gmsfem}): $2\cdot10^{-14}$;
 \item GMsFEM против сохранённых крупных полей: $\le2\cdot10^{-12}$;
+\item по-запросная диагностика fine-support пересчитывает test-ошибки и
+совпадает со средними \texttt{fine\_protocol.json} с точностью до
+$10^{-9}$ процентного пункта;
 \item порядок узлов у читателей \texttt{gmsh} и DOLFINx различен, поэтому
 сверки переставляют массивы по координатам (\texttt{match\_nodes}); оба
 пути дают одинаковые матрицы и одинаковое решение;
@@ -1140,7 +1254,7 @@ $\mathcal L$ & функция потерь~\eqref{eq:loss}\\
 \section{Воспроизведение и карта кода}\label{app:commands}
 
 \begin{center}
-\begin{tabular}{ll}
+\begin{tabular}{@{}l>{\raggedright\arraybackslash}p{0.58\textwidth}@{}}
 \toprule
 Команда & что делает\\
 \midrule
@@ -1154,12 +1268,13 @@ $\mathcal L$ & функция потерь~\eqref{eq:loss}\\
 \texttt{models predict} & инференс без МКЭ: поля по $(k,\theta)$\\
 \texttt{multiscale-sno/bands.py} & три диапазона $k$: обучение и \texttt{results/bands.json}\\
 \texttt{fine\_protocol.py} & fine-support rank 192: обучение и отчёт\\
+\texttt{fine\_diagnostics.py} & fine-support: по-запросные ошибки и \texttt{results/fine\_diagnostics.json}\\
 \bottomrule
 \end{tabular}
 \end{center}
 
 \begin{center}
-\begin{tabular}{ll}
+\begin{tabular}{@{}l>{\raggedright\arraybackslash}p{0.65\textwidth}@{}}
 \toprule
 Файл & ответственность\\
 \midrule
@@ -1172,7 +1287,8 @@ $\mathcal L$ & функция потерь~\eqref{eq:loss}\\
 \texttt{sno/spectral} & \texttt{SpectralConv1d}, \texttt{SNOBlock}, SNO\\
 \texttt{sno/multiscale} & \texttt{MultiscaleSNO}: ветви и блок~\eqref{eq:msno-block}\\
 \texttt{models/emd} & encoder $\to$ model $\to$ decoder, потеря~\eqref{eq:loss}\\
-\texttt{multiscale-sno/} & проект, ноутбук, \texttt{run.py}, \texttt{bands.py}\\
+\texttt{multiscale-sno/} & проект, ноутбук, \texttt{run.py}, \texttt{bands.py}, \texttt{fine\_protocol.py}, \texttt{fine\_diagnostics.py}\\
+\texttt{manual/figures.py} & PDF-графики, в том числе fine-support, и \texttt{summary.json}\\
 \texttt{utils/core}, \texttt{utils/metrics} & ввод-вывод, split, seed, метрика~\eqref{eq:relative}\\
 \texttt{viz}, \texttt{verify} & рисунки и независимые проверки\\
 \bottomrule
@@ -1250,6 +1366,80 @@ Philadelphia: SIAM, 2000.
 \bibitem{berenger1994} Bérenger J.-P. A perfectly matched layer for the
 absorption of electromagnetic waves. \emph{Journal of Computational Physics}.
 1994. Vol.~114. P.~185--200.
+
+\bibitem{lu2021} Lu L., Jin P., Pang G., Zhang Z., Karniadakis G.~E.
+Learning nonlinear operators via DeepONet based on the universal approximation
+theorem of operators. \emph{Nature Machine Intelligence}. 2021. Vol.~3,
+No.~3. P.~218--229.
+\href{https://doi.org/10.1038/s42256-021-00302-5}{DOI:10.1038/s42256-021-00302-5}.
+
+\bibitem{kovachki2023} Kovachki N., Li Z., Liu B., Azizzadenesheli K.,
+Bhattacharya K., Stuart A., Anandkumar A. Neural operator: learning maps
+between function spaces with applications to PDEs. \emph{Journal of Machine
+Learning Research}. 2023. Vol.~24, No.~89. P.~1--97.
+
+\bibitem{raissi2019} Raissi M., Perdikaris P., Karniadakis G.~E.
+Physics-informed neural networks: a deep learning framework for solving
+forward and inverse problems involving nonlinear partial differential
+equations. \emph{Journal of Computational Physics}. 2019. Vol.~378.
+P.~686--707.
+\href{https://doi.org/10.1016/j.jcp.2018.10.045}{DOI:10.1016/j.jcp.2018.10.045}.
+
+\bibitem{wang2021} Wang S., Wang H., Perdikaris P. Learning the solution
+operator of parametric partial differential equations with physics-informed
+DeepONets. \emph{Science Advances}. 2021. Vol.~7, No.~40. Art.~eabi8605.
+\href{https://doi.org/10.1126/sciadv.abi8605}{DOI:10.1126/sciadv.abi8605}.
+
+\bibitem{hesthaven2018} Hesthaven J.~S., Ubbiali S. Non-intrusive reduced
+order modeling of nonlinear problems using neural networks.
+\emph{Journal of Computational Physics}. 2018. Vol.~363. P.~55--78.
+\href{https://doi.org/10.1016/j.jcp.2018.02.037}{DOI:10.1016/j.jcp.2018.02.037}.
+
+\bibitem{efendiev2009} Efendiev Y., Hou T.~Y. \emph{Multiscale Finite
+Element Methods: Theory and Applications}. New York: Springer, 2009.
+\href{https://doi.org/10.1007/978-0-387-09496-0}{DOI:10.1007/978-0-387-09496-0}.
+
+\bibitem{berkooz1993} Berkooz G., Holmes P., Lumley J.~L. The proper
+orthogonal decomposition in the analysis of turbulent flows. \emph{Annual
+Review of Fluid Mechanics}. 1993. Vol.~25. P.~539--575.
+
+\bibitem{rudikov2026} Rudikov A., Fanaskov V., Stepanov S., Shan B.,
+Muravleva E., Efendiev Y., Oseledets I. Locally subspace-informed neural
+operators for efficient multiscale PDE solving. \emph{ICLR}. 2026.
+\href{https://arxiv.org/abs/2505.16030}{arXiv:2505.16030}.
+
+\bibitem{nair2025} Nair S., Walsh T.~F., Pickrell G., Semperlotti F.
+Physics and geometry informed neural operator network with application to
+acoustic scattering. \emph{Mechanical Systems and Signal Processing}. 2025.
+Vol.~239. Art.~113293.
+\href{https://doi.org/10.1016/j.ymssp.2025.113293}{DOI:10.1016/j.ymssp.2025.113293}.
+
+\bibitem{lee2025} Lee Y., Liu S., Zou Z., Kahana A., Turkel E., Ranade R.,
+Pathak J., Karniadakis G.~E. Fast meta-solvers for 3D complex-shape
+scatterers using neural operators trained on a non-scattering problem.
+\emph{Computer Methods in Applied Mechanics and Engineering}. 2025.
+Vol.~446. Art.~118231.
+\href{https://doi.org/10.1016/j.cma.2025.118231}{DOI:10.1016/j.cma.2025.118231}.
+
+\bibitem{barlogis2026} Barlogis R., Tamssaouet F., Falcoz Q., Grieu S.
+Fully physics-informed neural operator learning for inverse Helmholtz
+scattering with geometry encoding.
+\href{https://arxiv.org/abs/2612.18853}{arXiv:2612.18853}. 2026.
+
+\bibitem{takamoto2022} Takamoto M., Praditia T., Leiteritz R., MacKinlay D.,
+Alesiani F., Pfl\"uger D., Niepert M. PDEBench: an extensive benchmark for
+scientific machine learning. \emph{NeurIPS, Datasets and Benchmarks}. 2022.
+\href{https://arxiv.org/abs/2210.07182}{arXiv:2210.07182}.
+
+\bibitem{ohana2024} Ohana R., McCabe M., Meyer L. et al. The Well: a
+large-scale collection of diverse physics simulations for machine learning.
+\emph{NeurIPS, Datasets and Benchmarks}. 2024.
+\href{https://arxiv.org/abs/2412.00568}{arXiv:2412.00568}.
+
+\bibitem{rougier2014} Rougier N.~P., Droettboom M., Bourne P.~E. Ten simple
+rules for better figures. \emph{PLOS Computational Biology}. 2014. Vol.~10,
+No.~9. Art.~e1003833.
+\href{https://doi.org/10.1371/journal.pcbi.1003833}{DOI:10.1371/journal.pcbi.1003833}.
 \end{thebibliography}
 
 \end{document}

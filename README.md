@@ -81,7 +81,7 @@ LU-кэшем ([`eem/fem/solver.py`](eem/fem/solver.py)), GMsFEM-редукци�
 [`data/`](data/README.md) и нейрооператор: POD-энкодер ([`eem/pod/`](eem/pod)),
 спектральный SNO ([`eem/sno/`](eem/sno)), многомасштабный `MultiscaleSNO`
 ([`eem/multiscale-sno/`](eem/multiscale-sno/README.md)) и сборка
-encoder → model → decoder с обучением ([`eem/models/`](eem/models)). Методичка с выводом формул (версия 1.0) —
+encoder → model → decoder с обучением ([`eem/models/`](eem/models)). Методичка с выводом формул (версия 1.0: расширенная библиография, кривые обучения, data efficiency, профили ошибки и parity-графики) —
 [`eem/manual/main.pdf`](eem/manual/main.pdf), карта кода —
 [`eem/architecture.md`](eem/architecture.md).
 
