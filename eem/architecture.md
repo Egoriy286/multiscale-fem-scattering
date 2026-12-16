@@ -25,7 +25,8 @@ eem/
               metrics.py   относительная комплексная P1 L2-ошибка
   viz.py      рисунки: среда, поля, ошибки, базис, спектр, сходимость
   verify.py   независимые проверки: DOLFINx/PETSc-решение, эталоны, аудит меток
-  multiscale-sno/  проект Multiscale SNO: README, run.py, bands.py, fine_protocol.py, ноутбук
+  multiscale-sno/  проект Multiscale SNO: README, run.py, bands.py, fine_protocol.py,
+                   fine_multiseed.py, fine_diagnostics.py, ноутбук
 ```
 
 > **Примечание.** Модуль `fem/multiscale.py` заменён пакетом

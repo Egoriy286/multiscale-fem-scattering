@@ -79,41 +79,50 @@ GELU обобщает заметно лучше. Поэтому по умолч�
 2000/200/200 train/validation/test-полей, θ=0, k∈[0.05,20],
 train-only POD ранга 192 (CG3-эталон на P1 support-сетке). Модель
 `eem.sno.MultiscaleSNO` (R=192, J=8, W=8, D=4, sine) обучена **с нуля**
-300 эпох, batch 50, Adam `lr=1e-3`, `wd=1e-4`, seed 11 на MPS; без low-k
-prior и без переноса декодера. Ошибки ниже — среднее по test-запросам
-поддиапазонов (20/60/200 случаев), проценты:
+300 эпох, batch 50, Adam `lr=1e-3`, `wd=1e-4` на seed 11/29/47; без low-k
+prior и без переноса декодера. Метки и POD-базис — из `highk_svd_gmsfem`,
+веса eem-модели обучены на них с нуля. Ошибки ниже — среднее ± SD по трём
+seed для test-запросов поддиапазонов (20/60/200 случаев на seed), проценты:
 
 | Модель / протокол | `[0,2]` | `[0,6]` | `[0,20]` |
 | --- | ---: | ---: | ---: |
-| eem MultiscaleSNO, с нуля (1 seed) | 2,22 | 1,93 | 2,93 |
-| highk_svd_gmsfem best, N=2000 (prior+transfer, 3 seed) | 1,71 | 1,16 | 1,88 |
+| eem MultiscaleSNO, веса с нуля (3 seed) | 2,57 ± 0,39 | 2,15 ± 0,47 | 3,13 ± 0,41 |
+| highk_svd_gmsfem best, N=2000 (prior+transfer, 3 seed) | 1,71 ± 0,14 | 1,16 ± 0,16 | 1,88 ± 0,33 |
 | POD-пол ранга 192, test | 1,18 | 0,43 | 0,21 |
 
-Это исправление исходных 55,68/89,08/97,47%: представление больше не
-ограничивает результат, а eem-модель с нуля подходит к готовой highk-модели
-на 0,5–1,1 п.п. Медианы теста 0,29/0,45/0,54%, p95 4,47/7,22/14,48%:
-средние поднимают редкие трудные частоты. Сильнее всего выигрывает высокий
-диапазон (2,93% против 97,47%). Числа highk-строки посчитаны по
+Это снижает ограничение исходных 55,68/89,08/97,47%: POD-пол ранга 192
+равен 1,18/0,43/0,21%, но в `[0,2]` он остаётся заметным — 1,18% против
+2,57% у eem-модели. По средним eem-модель с нуля уступает highk-модели с
+prior и transfer на 0,86/0,99/1,25 п.п. Медианы по диапазонам (средние по
+seed'ам) — 0,34/0,48/0,58%, p95 — 5,72/7,62/14,87%: средние поднимают
+редкие трудные частоты. Числа highk-строки посчитаны по
 сохранённому [`per_k.csv`](../../experiments/highk_svd_gmsfem/results/per_k.csv)
-(N=2000, три seed); это тот же оператор, но с low-k prior и transfer.
+(N=2000, три seed); это близкая, но не та же модель: к R=192-части добавлен
+20-модный low-k prior (22 432 параметра; 1 255 744 против 1 233 312),
+transfer с 1000 low-k + 2000 high-k запросами и 1000 эпох против 300 у
+eem-модели.
 
 Fine-support датасет и кэш лежат в `experiments/highk_svd_gmsfem` и не
 входят в Git (генерируются командами highk-эксперимента). Воспроизведение:
 
 ```bash
-python3 eem/multiscale-sno/fine_protocol.py
+for seed in 11 29 47; do
+  python3 eem/multiscale-sno/fine_protocol.py --seed "$seed" \
+    --output "eem/multiscale-sno/results/fine_seeds/seed_${seed}"
+done
+python3 eem/multiscale-sno/fine_multiseed.py
 python3 eem/multiscale-sno/fine_diagnostics.py
 ```
 
-Результаты и полная история — [`results/fine_protocol.json`](results/fine_protocol.json)
-и [`results/fine_protocol.csv`](results/fine_protocol.csv).
+Per-seed отчёты — в [`results/fine_seeds/`](results/fine_seeds/);
+агрегаты трёх seed — [`results/fine_multiseed.json`](results/fine_multiseed.json).
 По-запросные ошибки test-полей (eem-модель, highk N=2000 по трём seed и
 POD-пол) — в [`results/fine_diagnostics.json`](results/fine_diagnostics.json);
-скрипт сверяет пересчитанные средние с `fine_protocol.json`. По ним в
-методичке строятся графики обучения/data efficiency и профиля ошибки по
-`k`. Скрипт требует локальный checkpoint fine-эксперимента
-`data/runs/multiscale_sno_fine/seed_11/model.pt` и fine-support данные
-highk.
+скрипт сверяет пересчитанные средние с per-seed `fine_protocol.json` и
+сохраняет bootstrap-интервалы. По ним в методичке строятся графики
+обучения/data efficiency и профиля ошибки по `k`. Скрипт требует локальные
+checkpoint'ы `data/runs/multiscale_sno_fine/seed_{11,29,47}/model.pt` и
+fine-support данные highk.
 
 ## Грубосеточная диагностика: диапазоны `k` (h=0.04, rank 20/24)
 
@@ -222,14 +231,14 @@ field = restored(1.5, 0.7)          # поле u_s на узлах сетки
 
 ```bash
 .venv/bin/python -m pytest eem/tests/test_multiscale.py -q   # 14 тестов
-.venv/bin/python -m pytest eem/tests -q                       # 66 тестов всего
+.venv/bin/python -m pytest eem/tests -q                       # 68 тестов всего
 ```
 
 Покрыты формы и число параметров (включая 22 432), веса ветвей, обе
 активации, валидация конфигурации, масштаб выхода, совпадение train-loss с
 FEM-метрикой, обучение, сохранение/загрузка и совместимость с историческим
 checkpoint'ом, служебные функции трёхдиапазонного отчёта и наличие
-fine-результатов и per-case диагностик. Полный набор `eem` включает 31 тест, требующий complex
+fine-результатов, multi-seed агрегатов и per-case диагностик. Полный набор `eem` включает 31 тест, требующий complex
 DOLFINx, и пропускает их вне контейнера.
 
 ## Файлы
@@ -246,5 +255,7 @@ DOLFINx, и пропускает их вне контейнера.
 | [`results/fine_protocol.json`](results/fine_protocol.json), [`results/fine_protocol.csv`](results/fine_protocol.csv) | fine-результаты и история |
 | [`fine_diagnostics.py`](fine_diagnostics.py) | fine-support: по-запросные test-ошибки для графиков |
 | [`results/fine_diagnostics.json`](results/fine_diagnostics.json) | eem/highk/POD per-case ошибки и сводка |
+| [`fine_multiseed.py`](fine_multiseed.py) | агрегация трёх seed'ов fine-support |
+| [`results/fine_multiseed.json`](results/fine_multiseed.json) | mean/SD по seed'ам и per-seed отчёты |
 | [`multiscale_sno.ipynb`](multiscale_sno.ipynb) | рабочее демо |
 | [`../manual/main.pdf`](../manual/main.pdf) | методичка, раздел «Многомасштабный SNO» |

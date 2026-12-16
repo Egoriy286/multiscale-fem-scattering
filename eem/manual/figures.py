@@ -2,9 +2,9 @@
 
 Пишет PDF-файлы в ``eem/manual/figures/``. Нужны датасет
 ``data/scattering_100x8`` и обученный запуск ``data/runs/sno``.
-Fine-support рисунки строятся по сохранённым
-``eem/multiscale-sno/results/fine_protocol.json`` и
-``eem/multiscale-sno/results/fine_diagnostics.json``, а data-efficiency —
+Fine-support рисунки строятся по сохранённым multi-seed артефактам
+``eem/multiscale-sno/results/fine_multiseed.json``,
+``fine_diagnostics.json`` и per-seed отчётам, а data-efficiency —
 по ``experiments/highk_svd_gmsfem/results/sample_efficiency.csv``.
 """
 
@@ -32,9 +32,11 @@ REPO = Path(__file__).resolve().parents[2]
 OUTPUT = Path(__file__).resolve().parent / "figures"
 DATASET = REPO / "data/scattering_100x8"
 RUN = REPO / "data/runs/sno"
-FINE_PROTOCOL = REPO / "eem/multiscale-sno/results/fine_protocol.json"
 FINE_DIAGNOSTICS = REPO / "eem/multiscale-sno/results/fine_diagnostics.json"
+FINE_MULTISEED = REPO / "eem/multiscale-sno/results/fine_multiseed.json"
+FINE_SEEDS = REPO / "eem/multiscale-sno/results/fine_seeds"
 HIGHK_RESULTS = REPO / "experiments/highk_svd_gmsfem/results"
+BASELINE_SEEDS = OUTPUT / "baseline_seeds.json"
 
 plt.rcParams.update({"figure.dpi": 110, "savefig.bbox": "tight", "font.size": 9})
 
@@ -61,69 +63,117 @@ def _read_json(path: Path):
     return None if not path.exists() else json.loads(path.read_text(encoding="utf-8"))
 
 
-def save_fine_protocol(report=None):
+def _fine_reports(seeds):
+    reports = {}
+    for seed in seeds:
+        path = FINE_SEEDS / f"seed_{seed}" / "fine_protocol.json"
+        report = _read_json(path)
+        if report is not None:
+            reports[seed] = report
+    return reports
+
+
+def save_fine_protocol(multiseed=None, diagnostics=None):
     """Рисунок и краткая сводка по fine-support протоколу ранга 192."""
-    if report is None:
-        report = _read_json(FINE_PROTOCOL)
-    if report is None:
-        print("пропущен fine-support: нет", FINE_PROTOCOL)
+    if multiseed is None:
+        multiseed = _read_json(FINE_MULTISEED)
+    if diagnostics is None:
+        diagnostics = _read_json(FINE_DIAGNOSTICS)
+    if multiseed is None or diagnostics is None:
+        print("пропущен fine-support: нет multi-seed или diagnostics")
         return None
     bands = ("low", "mid", "high")
-    test = report["evaluation"]["test"]["by_band"]
-    floor = report["projection_floor"]["test"]["by_band"]
-    reference = report["reference_highk"]["by_band"]
+    seeds = list(multiseed["seeds"])
+    reference_seeds = diagnostics["protocol"]["reference_seeds"]
+    eem = diagnostics["statistics"]["eem_seed_aggregate_by_band"]
+    highk = diagnostics["statistics"]["highk_seed_aggregate_by_band"]
+    floor = multiseed["projection_floor"]["test"]["by_band"]
     series = (
-        ("eem MultiscaleSNO, с нуля", [test[b]["mean_pct"] for b in bands], COLORS["eem"]),
-        ("highk, prior + transfer", [reference[b]["mean_pct"] for b in bands], COLORS["highk"]),
-        ("POD-пол r=192", [floor[b]["mean_pct"] for b in bands], COLORS["floor"]),
+        (f"eem ({len(seeds)} seed)", [eem[b]["mean_pct"] for b in bands],
+         [eem[b]["sd_pct"] for b in bands], COLORS["eem"]),
+        (f"highk ({len(reference_seeds)} seed)",
+         [highk[b]["mean_pct"] for b in bands],
+         [highk[b]["sd_pct"] for b in bands], COLORS["highk"]),
+        ("POD-пол r=192", [floor[b]["mean_pct"] for b in bands], None,
+         COLORS["floor"]),
     )
     figure, ax = plt.subplots(figsize=(7.0, 3.2))
     x = np.arange(len(bands))
     width = 0.26
-    for offset, (label, values, color) in enumerate(series):
+    peaks = []
+    for offset, (label, values, errors, color) in enumerate(series):
         positions = x + (offset - 1) * width
-        ax.bar(positions, values, width, label=label, color=color)
-        for position, value in zip(positions, values):
-            ax.text(position, value + 0.04, f"{value:.2f}", ha="center",
-                    va="bottom", fontsize=6)
+        bar_errors = None if errors is None else np.asarray(errors, dtype=float)
+        ax.bar(positions, values, width, label=label, color=color,
+               yerr=bar_errors, capsize=2,
+               error_kw={"elinewidth": 0.8, "capthick": 0.8})
+        for position, value, error in zip(
+                positions, values, np.zeros(len(values)) if errors is None else errors):
+            peaks.append(value + float(error))
+            ax.text(position, value + float(error) + 0.04, f"{value:.2f}",
+                    ha="center", va="bottom", fontsize=6)
     ax.set_xticks(x)
     ax.set_xticklabels([r"$k\in[0,2]$", r"$k\in[0,6]$", r"$k\in[0,20]$"])
     ax.set_xlabel("диапазон")
     ax.set_ylabel("средняя тестовая ошибка, %")
     ax.set_title("Fine-support, ранг 192")
-    ax.set_ylim(0, 1.18 * max(max(values) for _, values, _ in series))
+    ax.set_ylim(0, 1.18 * max(peaks))
     _style_axis(ax)
     ax.legend(fontsize=7, ncol=3, loc="upper center", bbox_to_anchor=(0.5, -0.2),
               frameon=False)
     save(figure, "fine_protocol")
     return {
-        "source": "eem/multiscale-sno/results/fine_protocol.json",
-        "test_mean_pct": {b: test[b]["mean_pct"] for b in bands},
-        "test_median_pct": {b: test[b]["median_pct"] for b in bands},
-        "test_p95_pct": {b: test[b]["p95_pct"] for b in bands},
+        "source": "eem/multiscale-sno/results/fine_multiseed.json",
+        "seeds": seeds,
+        "test_mean_pct": {b: {"mean": eem[b]["mean_pct"], "sd": eem[b]["sd_pct"]}
+                          for b in bands},
+        "test_median_pct": {b: eem[b]["median_pct"] for b in bands},
+        "test_p95_pct": {b: eem[b]["p95_pct"] for b in bands},
         "projection_floor_test_mean_pct": {b: floor[b]["mean_pct"] for b in bands},
-        "reference_highk_mean_pct": {b: reference[b]["mean_pct"] for b in bands},
+        "reference_highk_mean_pct": {b: highk[b]["mean_pct"] for b in bands},
     }
 
-
-
-def save_fine_training_efficiency(report) -> None:
+def save_fine_training_efficiency(multiseed=None, diagnostics=None):
     """Кривые обучения и эффективность по числу запросов для fine-support."""
-    if report is None:
+    if multiseed is None:
+        multiseed = _read_json(FINE_MULTISEED)
+    if multiseed is None:
+        print("пропущен fine-support training: нет", FINE_MULTISEED)
         return
-    history = [row for row in report["model"]["history"]
-               if isinstance(row["epoch"], int)]
+    seeds = list(multiseed["seeds"])
+    reports = _fine_reports(seeds)
+    if len(reports) != len(seeds):
+        print("пропущен fine-support training: нет per-seed отчётов")
+        return
     figure, axes = plt.subplots(1, 2, figsize=(9.2, 3.2), layout="constrained")
 
     ax = axes[0]
-    epochs = np.asarray([row["epoch"] for row in history], dtype=float)
-    ax.semilogy(epochs, 100.0 * np.asarray([row["train"] for row in history]),
-                color=COLORS["eem"], lw=1.2, label="train")
-    ax.semilogy(epochs, 100.0 * np.asarray([row["validation"] for row in history]),
-                color=COLORS["validation"], lw=1.2, label="validation")
-    best = int(report["model"]["best_epoch"])
-    ax.axvline(best, color=COLORS["grey"], ls="--", lw=0.8,
-               label=f"лучшая эпоха {best}")
+    histories = []
+    reference_epochs = None
+    for seed in seeds:
+        history = [row for row in reports[seed]["model"]["history"]
+                   if isinstance(row["epoch"], int)]
+        history_epochs = [int(row["epoch"]) for row in history]
+        if reference_epochs is None:
+            reference_epochs = history_epochs
+        elif history_epochs != reference_epochs:
+            raise ValueError("истории seed'ов имеют разные сетки эпох")
+        histories.append(history)
+    epochs = np.asarray(reference_epochs, dtype=float)
+    trains = 100.0 * np.asarray([[row["train"] for row in history]
+                                 for history in histories], dtype=float)
+    validations = 100.0 * np.asarray([[row["validation"] for row in history]
+                                      for history in histories], dtype=float)
+    for name, values, color in (("train", trains, COLORS["eem"]),
+                                ("validation", validations, COLORS["validation"])):
+        mean = values.mean(axis=0)
+        sd = values.std(axis=0, ddof=1) if len(values) > 1 else np.zeros_like(mean)
+        ax.semilogy(epochs, mean, color=color, lw=1.3, label=f"{name}, mean ± SD")
+        ax.fill_between(epochs, mean - sd, mean + sd, color=color, alpha=0.16)
+    for index, seed in enumerate(seeds):
+        best = int(reports[seed]["model"]["best_epoch"])
+        ax.axvline(best, color=COLORS["grey"], ls=":", lw=0.7,
+                   label="лучшая эпоха seed'а" if index == 0 else None)
     ax.set_xlim(0, max(epochs))
     ax.set_xlabel("эпоха")
     ax.set_ylabel("относительная ошибка, %")
@@ -139,18 +189,20 @@ def save_fine_training_efficiency(report) -> None:
             rows = list(csv.DictReader(stream))
         total = np.asarray([float(row["total_unique_training_queries"]) for row in rows])
         mean = np.asarray([float(row["mean"]) for row in rows])
-        low = np.asarray([float(row["minimum"]) for row in rows])
-        high = np.asarray([float(row["maximum"]) for row in rows])
-        ax.fill_between(total, low, high, color=COLORS["highk"], alpha=0.16,
-                        label="highk, min–max по seed")
+        spread = np.asarray([float(row["seed_mean_sd"]) for row in rows])
+        ax.fill_between(total, mean - spread, mean + spread, color=COLORS["highk"],
+                        alpha=0.16, label="highk, ±SD по seed")
         ax.plot(total, mean, "o-", color=COLORS["highk"], ms=3.5, lw=1.1,
                 label="highk, prior + transfer")
     else:
         ax.text(0.5, 0.5, "нет sample_efficiency.csv", ha="center", va="center",
                 transform=ax.transAxes, color=COLORS["grey"])
-    eem_mean = float(report["evaluation"]["test"]["overall"]["mean_pct"])
-    ax.scatter([2000], [eem_mean], marker="*", s=110, color=COLORS["eem"], zorder=5,
-               label="eem, с нуля (без prior)")
+    overall = multiseed["aggregate"]["test"]["overall"]["mean_pct"]
+    eem_mean = float(overall["mean"])
+    eem_sd = float(overall["sd"]) if overall["sd"] is not None else 0.0
+    ax.errorbar([2000], [eem_mean], yerr=[eem_sd], fmt="*", ms=12,
+                color=COLORS["eem"], ecolor=COLORS["eem"], elinewidth=1.0,
+                capsize=2, zorder=5, label=f"eem, с нуля ({len(seeds)} seed)")
     ax.set_xlabel("всего обучающих запросов")
     ax.set_ylabel("тестовая ошибка, %")
     ax.set_title("(б) Эффективность по данным")
@@ -159,30 +211,36 @@ def save_fine_training_efficiency(report) -> None:
     _style_axis(ax, "y")
     save(figure, "fine_training_efficiency")
 
-
-def save_fine_error_profile(diagnostics) -> None:
+def save_fine_error_profile(diagnostics=None) -> None:
     """Профиль ошибки по k и распределение ошибок на fine-support тесте."""
     if diagnostics is None:
+        diagnostics = _read_json(FINE_DIAGNOSTICS)
+    if diagnostics is None:
+        print("пропущен fine-support profile: нет", FINE_DIAGNOSTICS)
         return
     test = diagnostics["test"]
     k_values = np.asarray(test["k"], dtype=float)
-    eem = np.asarray(test["eem_error_pct"], dtype=float)
     floor = np.asarray(test["pod_floor_pct"], dtype=float)
-    seeds = diagnostics["protocol"]["reference_seeds"]
+    eem_seeds = diagnostics["protocol"]["eem_seeds"]
+    highk_seeds = diagnostics["protocol"]["reference_seeds"]
+    eem_by_seed = np.asarray([test["eem_error_pct_by_seed"][str(seed)]
+                              for seed in eem_seeds], dtype=float)
     highk = np.asarray([test["highk_n2000_error_pct"][str(seed)]
-                        for seed in seeds], dtype=float)
+                        for seed in highk_seeds], dtype=float)
     order = np.argsort(k_values)
     k_sorted = k_values[order]
     figure, axes = plt.subplots(1, 2, figsize=(9.2, 3.3), sharey=True,
                                 layout="constrained")
 
     ax = axes[0]
-    ax.fill_between(k_sorted, highk.min(axis=0)[order], highk.max(axis=0)[order],
-                    color=COLORS["highk"], alpha=0.16, label="highk, min–max по seed")
-    ax.semilogy(k_sorted, highk.mean(axis=0)[order], color=COLORS["highk"],
-                lw=1.0, label="highk, среднее по seed")
-    ax.semilogy(k_sorted, eem[order], ".", color=COLORS["eem"], ms=3.2,
-                label="eem, с нуля")
+    for values, color, label in ((eem_by_seed, COLORS["eem"], "eem"),
+                                 (highk, COLORS["highk"], "highk")):
+        mean = values.mean(axis=0)
+        sd = values.std(axis=0, ddof=1) if len(values) > 1 else np.zeros_like(mean)
+        ax.fill_between(k_sorted, (mean - sd)[order], (mean + sd)[order],
+                        color=color, alpha=0.16)
+        ax.semilogy(k_sorted, mean[order], color=color, lw=1.0,
+                    label=f"{label}, mean ± SD")
     ax.semilogy(k_sorted, floor[order], "--", color=COLORS["floor"], lw=1.0,
                 label="POD-пол r=192")
     for threshold in (2.0, 6.0):
@@ -192,15 +250,16 @@ def save_fine_error_profile(diagnostics) -> None:
     ax.set_xlabel("$k$")
     ax.set_ylabel("относительная ошибка, %")
     ax.set_title("(а) Ошибка по частоте")
-    ax.legend(fontsize=6.5, frameon=True, framealpha=0.9, loc="upper left", ncol=2)
+    ax.legend(fontsize=6.5, frameon=True, framealpha=0.9, loc="upper left")
     _style_axis(ax, "both")
     ax.grid(which="minor", alpha=0.12, axis="y")
 
     ax = axes[1]
-    groups = [("eem\nс нуля", eem, COLORS["eem"])]
-    for seed, values in zip(seeds, highk):
-        groups.append((f"highk\nseed {seed}", values, COLORS["highk"]))
-    groups.append(("POD-пол", floor, COLORS["floor"]))
+    groups = [(f"eem\n{seed}", values, COLORS["eem"])
+              for seed, values in zip(eem_seeds, eem_by_seed)]
+    groups.extend((f"highk\n{seed}", values, COLORS["highk"])
+                  for seed, values in zip(highk_seeds, highk))
+    groups.append(("POD\nпол", floor, COLORS["floor"]))
     box = ax.boxplot([values for _, values, _ in groups], widths=0.55,
                      patch_artist=True, showmeans=True,
                      medianprops={"color": "black", "lw": 1.0},
@@ -213,16 +272,18 @@ def save_fine_error_profile(diagnostics) -> None:
         patch.set_facecolor(color)
         patch.set_alpha(0.5)
     ax.set_xticks(np.arange(1, len(groups) + 1))
-    ax.set_xticklabels([label for label, _, _ in groups], fontsize=7)
+    ax.set_xticklabels([label for label, _, _ in groups], fontsize=6.5)
     ax.set_yscale("log")
     ax.set_title("(б) Распределение ошибок")
     _style_axis(ax, "both")
     ax.grid(which="minor", alpha=0.12, axis="y")
     save(figure, "fine_error_profile")
 
-
-def save_baseline_diagnostics(dataset, operator, truth, prediction, coarse) -> None:
+def save_baseline_diagnostics(dataset, operator, truth, prediction, coarse,
+                             baseline=None) -> None:
     """Parity и распределение ошибок SNO/GMsFEM на стандартном тесте."""
+    if baseline is None:
+        baseline = _read_json(BASELINE_SEEDS)
     sno = relative_l2(dataset.mass_matrix, truth, prediction)
     gmsfem = relative_l2(dataset.mass_matrix, truth, coarse)
     pod = np.atleast_1d(operator.basis.projection_error(truth))
@@ -233,9 +294,10 @@ def save_baseline_diagnostics(dataset, operator, truth, prediction, coarse) -> N
     pred_amp = np.max(np.abs(prediction), axis=1)
     coarse_amp = np.max(np.abs(coarse), axis=1)
     ax.scatter(truth_amp, pred_amp, s=16, alpha=0.8, color=COLORS["eem"],
-               label=f"eem SNO (среднее {100 * sno.mean():.3f}%)", linewidths=0)
+               label=f"eem SNO, seed 2026 ({100 * sno.mean():.3f}%)",
+               linewidths=0)
     ax.scatter(truth_amp, coarse_amp, s=16, alpha=0.65, color=COLORS["highk"],
-               label=f"GMsFEM (среднее {100 * gmsfem.mean():.2f}%)", linewidths=0)
+               label=f"GMsFEM ({100 * gmsfem.mean():.2f}%)", linewidths=0)
     limits = np.asarray([[truth_amp.min(), pred_amp.min(), coarse_amp.min()],
                          [truth_amp.max(), pred_amp.max(), coarse_amp.max()]])
     lim = limits.min(), limits.max()
@@ -250,7 +312,24 @@ def save_baseline_diagnostics(dataset, operator, truth, prediction, coarse) -> N
     _style_axis(ax, "both")
 
     ax = axes[1]
-    box = ax.boxplot([100 * sno, 100 * gmsfem, 100 * pod], widths=0.55,
+    if baseline is None:
+        groups = [("SNO", 100 * sno, COLORS["eem"]),
+                  ("GMsFEM", 100 * gmsfem, COLORS["highk"]),
+                  ("POD-пол", 100 * pod, COLORS["floor"])]
+    else:
+        groups = [(f"SNO\n{run['seed']}",
+                   np.asarray(run["splits"]["test"]["per_case_errors_pct"],
+                              dtype=float), COLORS["eem"])
+                  for run in baseline["runs"]]
+        groups.extend([
+            ("GMsFEM", np.asarray(
+                baseline["comparisons"]["gmsfem"]["per_case_test_errors_pct"],
+                dtype=float), COLORS["highk"]),
+            ("POD-пол", np.asarray(
+                baseline["comparisons"]["pod_projection"]["per_case_test_errors_pct"],
+                dtype=float), COLORS["floor"]),
+        ])
+    box = ax.boxplot([values for _, values, _ in groups], widths=0.55,
                      patch_artist=True, showmeans=True,
                      medianprops={"color": "black", "lw": 1.0},
                      meanprops={"marker": "D", "markerfacecolor": "white",
@@ -258,12 +337,11 @@ def save_baseline_diagnostics(dataset, operator, truth, prediction, coarse) -> N
                      whiskerprops={"color": "0.3", "lw": 0.7},
                      capprops={"color": "0.3", "lw": 0.7},
                      flierprops={"marker": ".", "markersize": 2.2, "alpha": 0.35})
-    for patch, color in zip(box["boxes"], (COLORS["eem"], COLORS["highk"],
-                                            COLORS["floor"])):
+    for patch, (_, _, color) in zip(box["boxes"], groups):
         patch.set_facecolor(color)
         patch.set_alpha(0.5)
-    ax.set_xticks([1, 2, 3])
-    ax.set_xticklabels(["eem SNO", "GMsFEM", "POD-пол"])
+    ax.set_xticks(np.arange(1, len(groups) + 1))
+    ax.set_xticklabels([label for label, _, _ in groups], fontsize=6.5)
     ax.set_yscale("log")
     ax.set_ylabel("относительная ошибка, %")
     ax.set_title("(б) Распределение по тесту")
@@ -364,6 +442,7 @@ def main() -> int:
     save(figure, "amplitude")
 
     coarse = DATASET / "multiscale/n10_t2_m16/u_scat.npy"
+    baseline = _read_json(BASELINE_SEEDS)
     summary = {"splits": {name: {key: results[name][key]
                                  for key in ("samples", "mean", "median", "p95", "max")}
                           for name in results},
@@ -377,17 +456,24 @@ def main() -> int:
         summary["gmsfem"] = float(np.mean(relative_l2(
             dataset.mass_matrix, fields[test], coarse_test)))
         save_baseline_diagnostics(dataset, operator, fields[test],
-                                  operator.predict_dataset(dataset, test), coarse_test)
+                                  operator.predict_dataset(dataset, test), coarse_test,
+                                  baseline=baseline)
+    if baseline is not None:
+        summary["baseline_seeds"] = {
+            "source": "eem/manual/figures/baseline_seeds.json",
+            "seeds": [int(run["seed"]) for run in baseline["runs"]],
+            "test_mean_pct": baseline["aggregate"]["test"]["mean"],
+        }
 
-    fine_report = _read_json(FINE_PROTOCOL)
-    fine = save_fine_protocol(fine_report)
+    multiseed = _read_json(FINE_MULTISEED)
+    diagnostics = _read_json(FINE_DIAGNOSTICS)
+    fine = save_fine_protocol(multiseed, diagnostics)
     if fine is not None:
-        summary["fine_protocol"] = fine
-    if fine_report is not None:
-        save_fine_training_efficiency(fine_report)
-        diagnostics = _read_json(FINE_DIAGNOSTICS)
-        if diagnostics is not None:
-            save_fine_error_profile(diagnostics)
+        summary["fine_multiseed"] = fine
+    if multiseed is not None:
+        save_fine_training_efficiency(multiseed, diagnostics)
+    if diagnostics is not None:
+        save_fine_error_profile(diagnostics)
     (OUTPUT / "summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
     print(json.dumps(summary, indent=2, ensure_ascii=False))
     return 0

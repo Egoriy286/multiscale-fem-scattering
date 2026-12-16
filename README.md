@@ -90,7 +90,7 @@ make docker-up
 make eem-data        # data/scattering_100x8: 100 частот × 8 направлений
 make eem-multiscale  # крупные (GMsFEM) поля в том же каталоге
 make eem-inspect
-make eem-test        # 66 тестов: сборка, невязки, эталоны, датасет, POD/SNO/MultiscaleSNO
+make eem-test        # 68 тестов: FEM, датасет, POD/SNO/MultiscaleSNO, multi-seed артефакты
 make eem-train       # обучить POD+SNO на data/scattering_100x8 (~25 с CPU)
 make eem-manual      # методичка: графики + LaTeX → eem/manual/main.pdf
 make eem-notebooks   # исполнить пять ноутбуков самопроверки
@@ -121,17 +121,19 @@ python3 -m eem.models predict --run data/runs/sno --k 1.0:2.0:11 --theta 0:6.283
 ограничения среднего/высокого диапазона — в
 [`eem/multiscale-sno/README.md`](eem/multiscale-sno/README.md).
 
-На fine-support датасете (122 137 узлов, rank 192) eem MultiscaleSNO,
-обученный с нуля, даёт на test mean 2,22% / 1,93% / 2,93% на
-`k∈[0,2]` / `[0,6]` / `[0,20]`; готовая highk-модель с low-k prior и
-transfer — 1,71% / 1,16% / 1,88%. Это устраняет POD-ограничение
-грубосеточного фиксированного-rank протокола.
+На fine-support данных `highk_svd_gmsfem` (122 137 узлов, rank 192; метки
+и POD — highk, веса eem-модели обучены с нуля на трёх seed) test mean ± SD
+равен 2,57 ± 0,39% / 2,15 ± 0,47% / 3,13 ± 0,41% на
+`k∈[0,2]` / `[0,6]` / `[0,20]`; highk prior+transfer — 1,71 ± 0,14% /
+1,16 ± 0,16% / 1,88 ± 0,33%. Это снижает POD-ограничение грубосеточного
+протокола, но сравнение не выровнено по эпохам и параметрам
+(highk обучалась 1000 эпох и содержит prior-блок).
 
 Измеренный baseline на `data/scattering_100x8`: POD rank 24 + SNO
-(`width=64`, `depth=4`, `modes=24`, 150 эпох) даёт на test mean **0,553 %**
-относительной L2-ошибки поля (медиана 0,459 %, p95 1,214 %) против **2,52 %**
-у GMsFEM 10×10 Type 2 M=16 на тех же запросах; предел POD при `rank=24` —
-0,015 %.
+(`width=64`, `depth=4`, `modes=24`, 150 эпох, три seed) даёт на test mean
+**0,574 ± 0,027 %** относительной L2-ошибки поля (медиана 0,509 %, p95
+1,027 %) против **2,51 %** у GMsFEM 10×10 Type 2 M=16 на тех же запросах;
+ошибка POD-проекции при `rank=24` — 0,011 %.
 
 Самому проверить результаты в Jupyter:
 [eem/notebooks/fem_check.ipynb](eem/notebooks/fem_check.ipynb) (сетка, поля,

@@ -27,22 +27,55 @@
   "parameters": 410766,
   "indices": 18895,
   "gmsfem": 0.025146367251300997,
-  "fine_protocol": {
-    "source": "eem/multiscale-sno/results/fine_protocol.json",
+  "baseline_seeds": {
+    "source": "eem/manual/figures/baseline_seeds.json",
+    "seeds": [
+      2026,
+      11,
+      29
+    ],
     "test_mean_pct": {
-      "low": 2.220610640894897,
-      "mid": 1.9304161033876872,
-      "high": 2.9257663900757938
+      "mean_of_seed_means_pct": 0.574144536193773,
+      "sample_sd_ddof1_pct": 0.026715287206531102,
+      "min_of_seed_means_pct": 0.552767730866195,
+      "max_of_seed_means_pct": 0.6040937985480734,
+      "per_seed_means_pct": {
+        "2026": 0.552767730866195,
+        "11": 0.5655720791670504,
+        "29": 0.6040937985480734
+      }
+    }
+  },
+  "fine_multiseed": {
+    "source": "eem/multiscale-sno/results/fine_multiseed.json",
+    "seeds": [
+      11,
+      29,
+      47
+    ],
+    "test_mean_pct": {
+      "low": {
+        "mean": 2.5671111786357437,
+        "sd": 0.39488952341404554
+      },
+      "mid": {
+        "mean": 2.1464213941626804,
+        "sd": 0.4656742689399863
+      },
+      "high": {
+        "mean": 3.1348006270679796,
+        "sd": 0.4147137306786385
+      }
     },
     "test_median_pct": {
-      "low": 0.2927529120963327,
-      "mid": 0.44951481000073423,
-      "high": 0.5384891758473019
+      "low": 0.3384035653568229,
+      "mid": 0.48412822442628034,
+      "high": 0.5778664831436603
     },
     "test_p95_pct": {
-      "low": 4.468576456234391,
-      "mid": 7.2197033839895,
-      "high": 14.48030578857086
+      "low": 5.716369514469508,
+      "mid": 7.615341309996339,
+      "high": 14.86790442282635
     },
     "projection_floor_test_mean_pct": {
       "low": 1.1752717602375768,
@@ -50,8 +83,8 @@
       "high": 0.21187113854473327
     },
     "reference_highk_mean_pct": {
-      "low": 1.712282655804589,
-      "mid": 1.157667534409169,
+      "low": 1.7122826558045885,
+      "mid": 1.1576675344091687,
       "high": 1.8836291605399185
     }
   }

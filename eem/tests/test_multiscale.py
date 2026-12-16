@@ -324,7 +324,7 @@ class BandStudyTests(unittest.TestCase):
         for errors in diagnostics["test"]["highk_n2000_error_pct"].values():
             self.assertEqual(len(errors), 200)
         self.assertAlmostEqual(
-            diagnostics["statistics"]["eem"]["mean_pct"],
+            diagnostics["statistics"]["eem_by_seed"]["11"]["mean_pct"],
             fine["evaluation"]["test"]["overall"]["mean_pct"], places=12)
 
 

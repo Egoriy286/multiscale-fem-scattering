@@ -187,15 +187,18 @@ class SVDBasisTests(unittest.TestCase):
         from eem.datasets import DatasetConfig, generate_dataset
         from eem.models import OperatorConfig, PODOperator
         with tempfile.TemporaryDirectory() as directory:
+            # Небольшой, но невырожденный набор: при k=0 в validation выбор
+            # checkpoint по нулевой ошибке теряет смысл.
             dataset = generate_dataset(Path(directory) / "dataset",
-                                       DatasetConfig(n_frequencies=4, n_directions=2, h=0.1,
+                                       DatasetConfig(k_range=(1.0, 2.0),
+                                                     n_frequencies=6, n_directions=2, h=0.1,
                                                      n_coarse=20, quadrature_order=4,
                                                      split_fractions=(0.5, 0.25, 0.25),
-                                                     seed=11, mesh_backend="gmsh"),
+                                                     seed=7, mesh_backend="gmsh"),
                                        progress=None)
             operator = PODOperator.fit(dataset, OperatorConfig(rank=6, rank_imag=4,
                                                                spatial_basis="svd", width=8,
-                                                               depth=1, epochs=3, patience=3,
+                                                               depth=1, epochs=12, patience=12,
                                                                seed=5), progress=None)
             self.assertIsInstance(operator.basis, SVDBasis)
             self.assertEqual(operator.coefficients(dataset.k0[0], dataset.theta[0]).shape,
