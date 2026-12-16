@@ -21,6 +21,7 @@ POD-базис ортонормирован в массе ``M``, поэтому 
 
 from __future__ import annotations
 
+import math
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from time import perf_counter
@@ -32,6 +33,7 @@ from torch import nn
 
 from ..pod import PODBasis, SVDBasis, load_basis
 from ..sno.spectral import SpectralNeuralOperator
+from ..sno.multiscale import DEFAULT_SCALES, MultiscaleSNO
 from ..utils.core import write_json
 from ..utils.metrics import mass_norm2, relative_l2
 from ..utils.core import pick_device
@@ -87,6 +89,10 @@ class OperatorConfig:
     rank_imag: int | None = None           # только для svd; None → = rank
     center: bool = True                    # svd: центрировать компоненты
     basis: str = "chebyshev"
+    architecture: str = "sno"              # "sno" | "multiscale"
+    branches: int = 8                      # multiscale: число ветвей
+    scales: tuple[float, ...] | None = None  # multiscale: начальные масштабы входа
+    activation: str = "gelu"               # multiscale: sine | gelu
     material_rank: int = 0
     learning_rate: float = 5e-3
     weight_decay: float = 1e-5
@@ -107,6 +113,26 @@ class OperatorConfig:
             raise ValueError("basis должен быть 'chebyshev' или 'fourier'")
         if self.spatial_basis not in ("pod", "svd"):
             raise ValueError("spatial_basis должен быть 'pod' или 'svd'")
+        if self.architecture not in ("sno", "multiscale"):
+            raise ValueError("architecture должен быть 'sno' или 'multiscale'")
+        if isinstance(self.branches, bool) or not isinstance(self.branches, int) \
+                or self.branches < 1:
+            raise ValueError("branches должно быть целым >= 1")
+        if self.activation not in ("sine", "gelu"):
+            raise ValueError("activation должен быть 'sine' или 'gelu'")
+        scales = self.scales
+        if scales is None and self.architecture == "multiscale":
+            if self.branches != len(DEFAULT_SCALES):
+                raise ValueError("Для другого числа ветвей задайте scales явно")
+            scales = DEFAULT_SCALES
+        if scales is not None:
+            try:
+                scales = tuple(float(value) for value in scales)
+            except (TypeError, ValueError):
+                raise ValueError("scales должен быть последовательностью чисел") from None
+            if len(scales) != self.branches or not all(
+                    math.isfinite(value) and value > 0 for value in scales):
+                raise ValueError("scales: нужно branches конечных положительных значений")
         if self.rank_imag is not None:
             if isinstance(self.rank_imag, bool) or not isinstance(self.rank_imag, int) \
                     or self.rank_imag < 1:
@@ -120,10 +146,11 @@ class OperatorConfig:
             # По умолчанию свёртка не усекается: индекс POD-моды не имеет
             # физического порядка «частоты», и усечение по нему теряет
             # информативные смешивания (см. eem/architecture.md, §4).
-            return replace(self, spectral_modes=max(self.rank, self.material_rank, 1))
+            return replace(self, spectral_modes=max(self.rank, self.material_rank, 1),
+                           scales=scales)
         if isinstance(modes, bool) or not isinstance(modes, int) or modes < 1:
             raise ValueError("spectral_modes должен быть целым >= 1 или None")
-        return self
+        return replace(self, scales=scales)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -203,6 +230,16 @@ class EncoderModelDecoder(nn.Module):
         return report
 
 
+def _build_network(config: OperatorConfig, token_dim: int, feature_dim: int,
+                   length: int) -> nn.Module:
+    """Сеть по конфигурации: прежний EMD или многомасштабный коэффициентный SNO."""
+    if config.architecture == "multiscale":
+        return MultiscaleSNO(feature_dim, config.rank, width=config.width, depth=config.depth,
+                             branches=config.branches, scales=config.scales,
+                             activation=config.activation)
+    return EncoderModelDecoder(token_dim, length, config)
+
+
 # --------------------------------------------------------------------------
 # Оператор целиком: POD-энкодер + EMD + POD-декодер
 # --------------------------------------------------------------------------
@@ -234,6 +271,11 @@ class PODOperator:
     @property
     def length(self) -> int:
         return max(self.config.rank, self.config.material_rank)
+
+    @property
+    def feature_dim(self) -> int:
+        """Длина вектора признаков запроса (см. :meth:`_scaled`)."""
+        return 3 + self.config.material_rank
 
     def _scaled(self, k, theta, material=None) -> np.ndarray:
         k = np.atleast_1d(np.asarray(k, dtype=np.float64)).reshape(-1)
@@ -297,6 +339,15 @@ class PODOperator:
         k_train = np.asarray(dataset.k0)[train_indices]
         normalizer["k_mean"] = float(k_train.mean())
         normalizer["k_std"] = float(max(k_train.std(), 1e-8))
+        if config.architecture == "multiscale":
+            # Один скалярный масштаб выхода по train, как в multiscale SNO:
+            # сеть учит нормированные коэффициенты, физическая ошибка
+            # восстанавливается умножением на scale.
+            target = basis.encode(fields)
+            coefficient_scale = float(np.sqrt(np.mean(np.abs(target) ** 2)))
+            if not np.isfinite(coefficient_scale) or coefficient_scale <= 0:
+                raise ValueError("Не удалось вычислить масштаб target-коэффициентов")
+            normalizer["coefficient_scale"] = coefficient_scale
         operator = cls(config=config, basis=basis, network=None, normalizer=normalizer,
                        material_basis=material_basis,
                        dataset_info=dict(directory=str(getattr(dataset, "directory", "")),
@@ -304,8 +355,8 @@ class PODOperator:
                                          train=int(len(train_indices)),
                                          validation=int(len(validation_indices)),
                                          split_strategy=getattr(dataset, "split_strategy", "frequency")))
-        operator.network = EncoderModelDecoder(operator.token_dim, operator.length,
-                                               config).to(device)
+        operator.network = _build_network(config, operator.token_dim, operator.feature_dim,
+                                          operator.length).to(device)
         if progress:
             report = operator.network.describe()
             progress(f"POD rank {basis.rank}, энергия {basis.energy_ratio[-1]:.6f}, "
@@ -330,7 +381,8 @@ class PODOperator:
         with torch.no_grad():
             tensor = torch.from_numpy(np.ascontiguousarray(features, dtype=np.float32)).to(device)
             prediction = self.network(tensor).cpu().numpy()
-        return prediction[..., 0] + 1j * prediction[..., 1]
+        scale = float(self.normalizer.get("coefficient_scale", 1.0))
+        return (prediction[..., 0] + 1j * prediction[..., 1]) * scale
 
     def predict(self, k, theta, material=None) -> np.ndarray:
         """Поля ``u_s`` на узлах сетки ``(n, nodes)``: ``mean + Φ c``."""
@@ -400,6 +452,8 @@ class PODOperator:
                       orthogonality_defect=float(self.basis.orthogonal_defect()),
                       history_epochs=len(self.history), best=dict(self.best),
                       dataset_info=dict(self.dataset_info))
+        if hasattr(self.network, "branch_diagnostics"):
+            report["branch_diagnostics"] = self.network.branch_diagnostics()
         return report
 
     # -- хранение ----------------------------------------------------------
@@ -448,7 +502,8 @@ class PODOperator:
                                    for key, value in payload["normalizer"].items()},
                        material_basis=(PODBasis.load(directory / "material_pod.npz")
                                        if (directory / "material_pod.npz").exists() else None))
-        operator.network = EncoderModelDecoder(operator.token_dim, operator.length, config)
+        operator.network = _build_network(config, operator.token_dim, operator.feature_dim,
+                                          operator.length)
         return operator.load_state(directory, device=device)
 
 
@@ -481,10 +536,17 @@ def _prepare(operator: PODOperator, dataset, indices: np.ndarray) -> dict:
     """Тензоры признаков, целевых коэффициентов и энергетических слагаемых."""
     fields = np.asarray(dataset.u_scat)[indices]
     coefficients = operator.basis.encode(fields)
+    scale = float(operator.normalizer.get("coefficient_scale", 1.0))
     norms = mass_norm2(dataset.mass_matrix, fields)
     # Точное тождество: ‖u − mean − Φc‖² = ‖u − mean‖² − ‖c‖² (базис M-ортонормирован).
     centred = mass_norm2(dataset.mass_matrix, fields - operator.basis.mean)
     residual = np.maximum(centred - np.sum(np.abs(coefficients) ** 2, axis=1), 0.0)
+    if scale != 1.0:
+        # Сеть предсказывает c/scale; множитель возвращает ту же физическую
+        # ошибку: (scale²‖ĉ−c/scale‖² + ‖r‖²)/‖u‖².
+        coefficients = coefficients / scale
+        residual = residual / scale ** 2
+        norms = norms / scale ** 2
     material = np.asarray(dataset.alpha_cells)[indices] if operator.config.material_rank else None
     features = operator._scaled(np.asarray(dataset.k0)[indices],
                                 np.asarray(dataset.theta)[indices], material)

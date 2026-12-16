@@ -28,8 +28,8 @@ F(v)   = ∫ (1 - alpha) ∇u_i·∇v̄ dx + k² ∫ (n - 1) u_i v̄ dx.
 | [`gmsfem/`](gmsfem/__init__.py) | GMsFEM поверх `eem.fem`: функции разбиения `χ`, спектральный базис Type 1/2, пролонгация `P`, Галёркин |
 | [`datasets/`](datasets) | рецепт, планирование, генерация, загрузка и инспекция датасетов |
 | [`pod/`](pod) | базисы в согласованной массе `M`: `PODBasis` (комплексный) и `SVDBasis` (`Re`/`Im` раздельно) |
-| [`sno/`](sno) | спектральные слои (Чебышёв/Фурье) и `SpectralNeuralOperator` (PyTorch) |
-| [`models/`](models) | `Encoder → SNO → Decoder`, обучение, оценка, сохранение; CLI `python3 -m eem.models` |
+| [`sno/`](sno) | спектральные слои (Чебышёв/Фурье), `SpectralNeuralOperator` и многомасштабный `MultiscaleSNO` |
+| [`models/`](models) | `Encoder → SNO → Decoder` или `MultiscaleSNO`, обучение, оценка, сохранение; CLI `python3 -m eem.models` |
 | [`utils/core.py`](utils/core.py) | самописные утилиты: атомарный ввод-вывод, split по группам, seed, окружение |
 | [`utils/metrics.py`](utils/metrics.py) | единственная метрика пакета — относительная комплексная P1 L2 |
 
@@ -48,6 +48,7 @@ F(v)   = ∫ (1 - alpha) ∇u_i·∇v̄ dx + k² ∫ (n - 1) u_i v̄ dx.
 | [`architecture.md`](architecture.md) | карта кода и контракты (полные формулы — в методичке) |
 | [`manual/`](manual) | методичка: `main.tex` → `main.pdf`, `figures.py` (графики, `summary.json`) |
 | [`notebooks/`](notebooks) | `fem_check.ipynb`, `dataset_check.ipynb`, `sno_check.ipynb`, `inference.ipynb` |
+| [`multiscale-sno/`](multiscale-sno/README.md) | проект Multiscale SNO: руководство, `run.py`, ноутбук |
 
 Тяжёлые зависимости (`dolfinx`, `gmsh`, `petsc4py`, `torch`) подключаются
 лениво: `import eem` не тянет ни FEM, ни PyTorch, а подмодули доступны как
@@ -125,6 +126,9 @@ open http://127.0.0.1:8888            # Jupyter Lab (внутри контейн
 * [`notebooks/sno_check.ipynb`](notebooks/sno_check.ipynb) — POD-энкодер
   (ранги, невязка усечения), обучение SNO, качество по split, карты ошибок,
   сравнение с GMsFEM, сохранение и загрузка оператора.
+* [`multiscale-sno/multiscale_sno.ipynb`](multiscale-sno/multiscale_sno.ipynb) —
+  многомасштабный SNO: POD, число параметров, обучение, сравнение
+  активаций `sine`/`gelu`, равный бюджет ветвей, инференс.
 
 Без браузера (например, в CI):
 
@@ -219,6 +223,13 @@ operator.save("data/runs/sno_baseline")
   `c = c_re + i c_im`, поэтому модель, декодер и потеря не меняются.
 * **Потеря** — `sqrt((‖c − ĉ‖² + ‖r‖²)/‖u‖²)`, то есть ровно метрика поля; шаг
   обучения не зависит от числа узлов.
+* **MultiscaleSNO** — `eem.sno.MultiscaleSNO` и
+  `OperatorConfig(architecture="multiscale")`: `J` независимых ветвей
+  с обучаемыми масштабами входа и весами, общий POD-декодер. Поддерживаются
+  `activation="gelu"` (по умолчанию) и `"sine"` (вариант исходной серии).
+  Подробности, воспроизведение модели из `multiscale_sample_study`,
+  сравнение активаций и запуск —
+  [`multiscale-sno/README.md`](multiscale-sno/README.md).
 
 ### Инференс
 
@@ -366,4 +377,4 @@ dataset.relative_l2(dataset.u_scat, prediction)            # согласова�
 * Материалы хранятся по группам частот: в режиме `static` — одна строка,
   в `variable` — своя среда на каждую группу.
 
-См. также: [Масштабная SNO-модель — multiscale-sno](multiscale-sno/README.md)
+См. также: [Многомасштабный SNO — multiscale-sno](multiscale-sno/README.md)

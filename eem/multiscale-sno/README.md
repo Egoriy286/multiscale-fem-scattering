@@ -1,0 +1,151 @@
+# eem.multiscale-sno — многомасштабный спектральный SNO
+
+Проект реализует многомасштабный нейрооператор над коэффициентами
+комплексного POD и встраивает его в `eem.models.PODOperator`. Архитектура
+воспроизводит оператор из серии
+[`multiscale_sample_study`](../../experiments/multiscale_sample_study/results/REPORT.md):
+`J` независимых ветвей с обучаемыми масштабами входа, общий POD-декодер и
+физическая FEM-метрика на выходе. Новый код живёт в пакете (`eem/sno/multiscale.py`,
+`eem/models/emd.py`), а этот каталог — проект и руководство к нему.
+
+## Что именно считается
+
+Сеть получает признаки запроса
+`z = [(k − μ_k)/σ_k, cos θ, sin θ, m_1, …]` и предсказывает нормированные
+коэффициенты комплексного POD:
+
+```
+â = Σ_{j=1}^{J} γ_j F_j(s_j z)
+```
+
+Ветвь `F_j` — линейный подъём `z → R×W`, нелинейность, `D` остаточных
+блоков и голова `W → 2` (Re и Im). Блок имеет вид
+
+```
+Z ← Z + D^{-1/2} σ(Z W_loc + b + B Z W_ch)
+```
+
+`B` смешивает строки-POD-моды, `W_loc` и `W_ch` — скрытые каналы. Масштабы
+`s_j` и веса `γ_j` обучаются вместе с сетью; `γ` не нормируется на единицу.
+Вещественный масштаб выхода `s = sqrt(mean_train |c|²)` строится только по
+train; потеря равна той же относительной FEM-метрике, что и у обычного SNO:
+
+```
+ℓ_i² = (s²‖â_i − c_i/s‖² + ‖r_i‖²_M) / ‖u_i‖²_M .
+```
+
+При `d=3`, `R=20`, `W=8`, `D=4`, `J=8` число обучаемых параметров равно
+`22 432` — ровно как в сохранённой серии. Одноветвевой вариант того же
+бюджета (`J=1`, `W=46`, GELU) имеет `22 488` параметров.
+
+Проверка совместимости: `MultiscaleSNO` строго загружает `state_dict`
+исторического checkpoint'а
+`experiments/multiscale_sample_study/runs/n1000/mscale_sno/seed_11/model.pt`
+и воспроизводит его test-предсказания с максимальным относительным
+расхождением около `2·10⁻⁶` (тест пропускается, если локальных артефактов
+эксперимента нет).
+
+## Активации: GELU против sine
+
+В исходной серии использовалась `sine`. На датасете `data/scattering_100x8`
+мы сравнили обе активации при одинаковом бюджете: `R=20, W=8, D=4, J=8`,
+150 эпох, batch 50, Adam `lr=1e-3`, weight decay `1e-4`, два seed.
+Тестовая средняя относительная L2-ошибка:
+
+| Активация | seed 11 | seed 29 |
+| --- | ---: | ---: |
+| `sine` | 26,94% | 16,52% |
+| `gelu` | **6,42%** | **6,62%** |
+
+Обе модели имеют 22 432 параметра; различие — только активация. `sine`
+сильнее подгоняет train (2,7–3,4%) и хуже переносит на validation/test,
+GELU обобщает заметно лучше. Поэтому по умолчанию в `eem` выбрана `gelu`;
+`--activation sine` остаётся для воспроизведения исходной серии.
+
+**Ограничение.** На том же `scattering_100x8` при 150 эпохах одноветвевой
+коэффициентный SNO (`J=1, W=46, GELU`, 22 488 параметров) даёт test mean
+1,56%, то есть выигрыш исходной многомасштабной серии не переносится на эту
+физику и объём выборки автоматически. Многомасштабная модель остаётся
+полезной для экспериментов с большими выборками и другим диапазоном `k`;
+её следует сравнивать с одноветвевым вариантом на конкретной задаче.
+
+## Запуск
+
+Из корня репозитория:
+
+```bash
+# CLI пакета; по умолчанию активация GELU
+python3 -m eem.models train --dataset data/scattering_100x8 \
+  --output data/runs/multiscale_sno --architecture multiscale \
+  --rank 20 --width 8 --depth 4 --branches 8 --activation gelu \
+  --epochs 150 --batch-size 50 --learning-rate 1e-3 --weight-decay 1e-4
+
+# тот же запуск через проект и с записью metrics.json
+python3 eem/multiscale-sno/run.py --dataset data/scattering_100x8 \
+  --output data/runs/multiscale_sno --epochs 150
+
+# быстрый smoke-test на маленьком датасете
+python3 eem/multiscale-sno/run.py --quick --output /tmp/multiscale_sno_quick
+```
+
+Датасет `data/scattering_100x8` создаётся командами `make eem-data` или
+`make eem-multiscale` (Docker); в уже подготовленном рабочем каталоге он
+лежит в `data/`. Другой датасет `eem` подключается через `--dataset`.
+
+Ноутбук: [`multiscale_sno.ipynb`](multiscale_sno.ipynb). Он проходит путь
+от POD-базы до обучения и инференса, сравнивает `gelu`/`sine` и одноветвевой
+вариант того же бюджета. Запуск без браузера:
+
+```bash
+docker compose exec -T dolfinx-complex python3 -m nbconvert --to notebook --execute \
+  --output-dir tmp/eem-notebooks eem/multiscale-sno/multiscale_sno.ipynb
+```
+
+## API
+
+```python
+import eem
+from eem.models import OperatorConfig, PODOperator
+
+dataset = eem.datasets.load_dataset("data/scattering_100x8")
+config = OperatorConfig(
+    architecture="multiscale", rank=20, width=8, depth=4, branches=8,
+    activation="gelu", epochs=150, batch_size=50,
+    learning_rate=1e-3, weight_decay=1e-4, seed=11, device="cpu")
+operator = PODOperator.fit(dataset, config)
+print(operator.evaluate(dataset, "test")["mean"])
+print(operator.describe()["branch_diagnostics"])
+operator.save("data/runs/multiscale_sno")
+
+restored = PODOperator.load("data/runs/multiscale_sno")
+field = restored(1.5, 0.7)          # поле u_s на узлах сетки
+```
+
+Архитектура выбирается полем `OperatorConfig.architecture`; при
+`architecture="sno"` сохраняется прежний `Encoder → SNO → Decoder`. Модель
+использует тот же `PODBasis`/`SVDBasis`, тот же `mass_norm2`-loss и то же
+сохранение, что и остальные операторы `eem`.
+
+## Проверка
+
+```bash
+.venv/bin/python -m pytest eem/tests/test_multiscale.py -q   # 13 тестов
+.venv/bin/python -m pytest eem/tests -q                       # 65 тестов всего
+```
+
+Покрыты формы и число параметров (включая 22 432), веса ветвей, обе
+активации, валидация конфигурации, масштаб выхода, совпадение train-loss с
+FEM-метрикой, обучение, сохранение/загрузка и совместимость с историческим
+checkpoint'ом. Полный набор `eem` включает 31 тест, требующий complex
+DOLFINx, и пропускает их вне контейнера.
+
+## Файлы
+
+| Путь | Назначение |
+| --- | --- |
+| [`../sno/multiscale.py`](../sno/multiscale.py) | `MultiscaleSNO`, `ScaledBranch`, `MultiscaleBlock` |
+| [`../models/emd.py`](../models/emd.py) | выбор архитектуры, масштаб выхода, обучение и хранение |
+| [`../tests/test_multiscale.py`](../tests/test_multiscale.py) | архитектурные и сквозные проверки |
+| [`run.py`](run.py) | тонкий CLI обучения/оценки поверх `eem` |
+| [`multiscale_sno.ipynb`](multiscale_sno.ipynb) | рабочее демо |
+| [`../manual/main.pdf`](../manual/main.pdf) | методичка, раздел «Многомасштабный SNO» |

@@ -79,8 +79,9 @@ physical surfaces ([`eem/fem/readers.py`](eem/fem/readers.py)), солвер с
 LU-кэшем ([`eem/fem/solver.py`](eem/fem/solver.py)), GMsFEM-редукция
 ([`eem/fem/multiscale.py`](eem/fem/multiscale.py)), генерация датасетов в
 [`data/`](data/README.md) и нейрооператор: POD-энкодер ([`eem/pod/`](eem/pod)),
-спектральный SNO ([`eem/sno/`](eem/sno)) и сборка encoder → model → decoder с
-обучением ([`eem/models/`](eem/models)). Методичка с выводом формул —
+спектральный SNO ([`eem/sno/`](eem/sno)), многомасштабный `MultiscaleSNO`
+([`eem/multiscale-sno/`](eem/multiscale-sno/README.md)) и сборка
+encoder → model → decoder с обучением ([`eem/models/`](eem/models)). Методичка с выводом формул —
 [`eem/manual/main.pdf`](eem/manual/main.pdf), карта кода —
 [`eem/architecture.md`](eem/architecture.md).
 
@@ -89,10 +90,10 @@ make docker-up
 make eem-data        # data/scattering_100x8: 100 частот × 8 направлений
 make eem-multiscale  # крупные (GMsFEM) поля в том же каталоге
 make eem-inspect
-make eem-test        # 52 теста: сборка, невязки, эталоны, датасет, POD/SNO
+make eem-test        # 65 тестов: сборка, невязки, эталоны, датасет, POD/SNO/MultiscaleSNO
 make eem-train       # обучить POD+SNO на data/scattering_100x8 (~25 с CPU)
 make eem-manual      # методичка: графики + LaTeX → eem/manual/main.pdf
-make eem-notebooks   # исполнить четыре ноутбука самопроверки
+make eem-notebooks   # исполнить пять ноутбуков самопроверки
 ```
 
 Нейрооператор в ноутбуке: [`eem/notebooks/sno_check.ipynb`](eem/notebooks/sno_check.ipynb).
@@ -108,6 +109,14 @@ python3 -m eem.models predict --run data/runs/sno --k 1.0:2.0:11 --theta 0:6.283
 Есть и вариант SVD-SNO: `OperatorConfig(spatial_basis="svd")` — раздельные
 базисы `Re u`/`Im u` (`eem.pod.SVDBasis`), test mean **0,520 %** на тех же
 24 слотах.
+
+Многомасштабный SNO с `J` ветвями и обучаемыми масштабами входа:
+[`eem/multiscale-sno/run.py`](eem/multiscale-sno/run.py), ноутбук
+[`eem/multiscale-sno/multiscale_sno.ipynb`](eem/multiscale-sno/multiscale_sno.ipynb)
+и руководство [`eem/multiscale-sno/README.md`](eem/multiscale-sno/README.md).
+Активации `gelu`/`sine` переключаются `OperatorConfig(activation=...)`;
+на `data/scattering_100x8` GELU оказалась заметно лучше `sine`
+(подробности и ограничения — в руководстве).
 
 Измеренный baseline на `data/scattering_100x8`: POD rank 24 + SNO
 (`width=64`, `depth=4`, `modes=24`, 150 эпох) даёт на test mean **0,553 %**

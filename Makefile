@@ -54,6 +54,7 @@ eem-notebooks: docker-up
 	bash scripts/docker.sh compose exec -T dolfinx-complex python3 -m nbconvert --to notebook --execute --output-dir tmp/eem-notebooks eem/notebooks/dataset_check.ipynb
 	bash scripts/docker.sh compose exec -T dolfinx-complex python3 -m nbconvert --to notebook --execute --output-dir tmp/eem-notebooks eem/notebooks/sno_check.ipynb
 	bash scripts/docker.sh compose exec -T dolfinx-complex python3 -m nbconvert --to notebook --execute --output-dir tmp/eem-notebooks eem/notebooks/inference.ipynb
+	bash scripts/docker.sh compose exec -T dolfinx-complex python3 -m nbconvert --to notebook --execute --output-dir tmp/eem-notebooks eem/multiscale-sno/multiscale_sno.ipynb
 
 .PHONY: sample-data sample-study sample-status
 sample-data: docker-up

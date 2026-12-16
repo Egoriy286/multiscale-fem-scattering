@@ -17,12 +17,14 @@ eem/
   pod/        basis.py     PODBasis в массе M: fit/encode/decode/энергия/усечение
               svd.py       SVDBasis: раздельные базисы Re u и Im u (+ load_basis)
   sno/        spectral.py  SpectralConv1d, SNOBlock, SpectralNeuralOperator (torch)
+              multiscale.py  MultiscaleSNO: J ветвей с обучаемыми масштабами
   models/     emd.py       Encoder → SNO → Decoder, PODOperator, обучение, save/load
               __main__.py  CLI: train (--spatial-basis pod|svd) | predict | evaluate
   utils/      core.py      атомарный io, split по группам, seed, окружение
               metrics.py   относительная комплексная P1 L2-ошибка
   viz.py      рисунки: среда, поля, ошибки, базис, спектр, сходимость
   verify.py   независимые проверки: DOLFINx/PETSc-решение, эталоны, аудит меток
+  multiscale-sno/  проект Multiscale SNO: README, run.py, ноутбук
 ```
 
 > **Примечание.** Модуль `fem/multiscale.py` заменён пакетом
@@ -47,6 +49,7 @@ eem/
 | POD / SVD | `Φ*MΦ = I`, `c = Φ*M(u−mean)`, `‖u−mean−Φc‖²_M = ‖c_true−c‖² + ‖r‖²_M`; `SVDBasis` — то же для `Re u` и `Im u` по отдельности (`spatial_basis="svd"`) |
 | запрос | `[k̂, cos θ, sin θ, m_1…m_r]`, `k̂ = (k−μ)/σ` по train |
 | SNO | свёртка диагональна в базисе Чебышёва/Фурье по оси коэффициентов; `modes = rank` по умолчанию |
+| MultiscaleSNO | `Σ_j γ_j F_j(s_j z)`; общий POD-декодер, выходной масштаб по train, потеря та же |
 | потеря | `mean sqrt((‖c−ĉ‖² + ‖r‖²)/‖u‖²)` — та же величина, что метрика поля |
 | split | по группам (частота или среда), утечка = 0 |
 

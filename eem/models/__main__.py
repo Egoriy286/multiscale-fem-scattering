@@ -49,6 +49,14 @@ def _parser() -> argparse.ArgumentParser:
                        help="число мод мнимой части (только для --spatial-basis svd)")
     train.add_argument("--no-center", action="store_true",
                        help="не вычитать среднее (чистый SVD)")
+    train.add_argument("--architecture", choices=("sno", "multiscale"), default="sno",
+                       help="sno: encoder-model-decoder; multiscale: многомасштабные ветви")
+    train.add_argument("--branches", type=int, default=8,
+                       help="число ветвей для --architecture multiscale")
+    train.add_argument("--scales", default=None,
+                       help="начальные масштабы ветвей через запятую")
+    train.add_argument("--activation", choices=("sine", "gelu"), default="gelu",
+                       help="активация ветвей multiscale SNO")
     train.add_argument("--material-rank", type=int, default=0)
     train.add_argument("--epochs", type=int, default=200)
     train.add_argument("--batch-size", type=int, default=32)
@@ -82,10 +90,14 @@ def main(argv=None) -> int:
     args = _parser().parse_args(argv)
     if args.command == "train":
         dataset = load_dataset(args.dataset)
+        scales = (tuple(float(value) for value in args.scales.split(","))
+                  if args.scales else None)
         config = OperatorConfig(rank=args.rank, width=args.width, depth=args.depth,
                                 spectral_modes=args.spectral_modes, basis=args.basis,
                                 spatial_basis=args.spatial_basis, rank_imag=args.rank_imag,
                                 center=not args.no_center,
+                                architecture=args.architecture, branches=args.branches,
+                                scales=scales, activation=args.activation,
                                 material_rank=args.material_rank, epochs=args.epochs,
                                 batch_size=args.batch_size, patience=args.patience,
                                 learning_rate=args.learning_rate, seed=args.seed)

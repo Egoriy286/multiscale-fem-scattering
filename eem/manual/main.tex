@@ -60,7 +60,7 @@
 {\Large Методическое пособие по численному решению уравнения Гельмгольца,\par
 многомасштабной редукции и сжатым спектральным операторам\par}
 \vspace{14mm}
-{\large пакет \texttt{eem}, версия 0.2\par}
+{\large пакет \texttt{eem}, версия 0.4\par}
 \vfill
 \begin{minipage}{0.86\textwidth}\small
 \textbf{Аннотация.} В пособии разбирается полный путь от краевой задачи для
@@ -69,9 +69,9 @@
 поле за доли миллисекунды. Изложение повторяет шаг за шагом реализацию пакета
 \texttt{eem}: комплексный метод конечных элементов (МКЭ) на треугольной сетке,
 многомасштабный метод конечных элементов (GMsFEM) как классическая редукция,
-сингулярное разложение (POD) в согласованной массе как редукция данных и
-спектральные нейрооператоры (FNO, SNO) как обучаемое отображение в
-коэффициентах. Каждая формула сопровождается ссылкой на код, а каждое численное
+сингулярное разложение (POD) в согласованной массе как редукция данных,
+спектральные нейрооператоры (FNO, SNO) и их многомасштабный вариант как
+обучаемое отображение в коэффициентах. Каждая формула сопровождается ссылкой на код, а каждое численное
 утверждение — на сохранённый артефакт репозитория.
 \end{minipage}
 \vspace{10mm}
@@ -726,6 +726,121 @@ $L=\max(r,r_m)$: энкодер повторяет их по «слоту мод
 $18\,895\to24$ против $18\,895\to1\,600$.
 
 % -------------------------------------------------------------------------
+\section{Многомасштабный SNO}\label{sec:multiscale}
+
+\subsection{Ветви с обучаемыми масштабами}
+
+Многомасштабный вариант из серии \texttt{multiscale\_sample\_study} отказывается
+от токенизации: каждый коэффициент POD получает собственную строку уже на
+первом слое. Запрос $\mathbf f$ по-прежнему задаётся
+формулой~\eqref{eq:features}, но подаётся в $J$ независимых ветвей в разных
+масштабах:
+\begin{equation}\label{eq:msno}
+\hat a=\sum_{j=1}^{J}\gamma_j F_j(s_j\mathbf f),\qquad
+s_j>0,\quad \sum_j\gamma_j\ne1 \text{ в общем случае}.
+\end{equation}
+Масштабы $s_j$ и веса $\gamma_j$ обучаемы; начальные $s_j$ в
+эксперименте равны $1$, $40$, $80$, $100$, $120$, $140$, $180$, $200$, а
+$\gamma_j=1/J$. Ветви не являются физическими частотными полосами: их
+начальные масштабы лишь разводят входные признаки, а во время обучения
+масштабы могут меняться. Входной слой ветви отображает
+$\mathbb R^{d}\to\mathbb R^{R\times W}$ и применяет нелинейность
+$\sigma$. Остаточный блок смешивает и моды (строки), и скрытые каналы
+(столбцы):
+\begin{equation}\label{eq:msno-block}
+Z_{\ell+1}=Z_\ell+D^{-1/2}\sigma\!\left(Z_\ell W_{\rm loc}+b
++B_\ell Z_\ell W_{\rm ch}\right),\qquad
+\ell=1,\dots,D .
+\end{equation}
+Здесь $B_\ell\in\mathbb R^{R\times R}$ смешивает строки, а
+$W_{\rm loc},W_{\rm ch}\in\mathbb R^{W\times W}$ — каналы; смешивание
+коэффициентов не является FFT. В исходной серии $\sigma=\sin$, но в
+реализации \texttt{eem} доступны обе активации $\sin$ и GELU. На датасете
+\texttt{scattering\_100x8} при одинаковом бюджете (150 эпох, два seed)
+GELU оказалась существенно лучше: средняя тестовая ошибка $\sin$ составила
+$26{,}94\%$ и $16{,}52\%$, а GELU — $6{,}42\%$ и $6{,}62\%$; поэтому по
+умолчанию выбрана GELU, а $\sin$ остаётся для воспроизведения исходной
+серии (рисунок~\ref{fig:msno}). После $D$ блоков линейная голова $W\to2$ выдаёт
+вещественную и мнимую части нормированного коэффициента.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[node distance=6mm, every node/.style={font=\small},
+  box/.style={draw, rounded corners=2pt, align=center, inner sep=3pt, minimum height=9mm},
+  arr/.style={-{Latex[length=1.6mm]}}]
+\node[box] (f) {признаки $\mathbf f$};
+\node[box, right=of f] (sc) {$s_1\mathbf f,\dots,s_J\mathbf f$};
+\node[box, right=of sc] (br) {$F_1,\dots,F_J$\\[-1mm]{\scriptsize $R\times W$, $D$ блоков}};
+\node[box, right=of br] (sum) {$\sum_j\gamma_j F_j$};
+\node[box, right=of sum] (dec) {$\Phi$\\[-1mm]{\scriptsize общий POD-декодер}};
+\draw[arr] (f) -- (sc);
+\draw[arr] (sc) -- (br);
+\draw[arr] (br) -- (sum);
+\draw[arr] (sum) -- (dec);
+\end{tikzpicture}
+\caption{Многомасштабный SNO. Ветви имеют независимые параметры, общий вход
+$\mathbf f$ и общий POD-декодер; масштабы $s_j$ и веса $\gamma_j$ обучаются
+вместе с сетью.}\label{fig:msno}
+\end{figure}
+
+\subsection{Масштаб выхода, потеря и число параметров}
+
+По обучающей части вычисляется один скаляр
+\begin{equation}\label{eq:msno-scale}
+s=\sqrt{\frac1{n_{\rm train}R}\sum_{i\in{\rm train}}\sum_{r=1}^R|c_{ir}|^2},
+\end{equation}
+где $c$ — истинные POD-коэффициенты. Сеть предсказывает нормированные
+коэффициенты $\hat a$, а физическое поле восстанавливается как
+$\hat u=\mu+s\Phi\hat a$. Поэтому потеря совпадает с метрикой
+поля~\eqref{eq:loss}:
+\begin{equation}\label{eq:msno-loss}
+\mathcal L=\frac1n\sum_{i=1}^n
+\sqrt{\frac{s^2\norm{\hat a_i-c_i/s}^2+\norm{r_{\perp,i}}_M^2}
+{\norm{u_i}_M^2}} .
+\end{equation}
+Слагаемое с остатком $r_\perp$ не зависит от весов и считается один раз;
+важно, что оно входит в ту же физическую ошибку. Как и раньше, POD, $s$ и
+нормировки строятся только по train, а эпоха выбирается по validation.
+
+Число обучаемых параметров при размерности признаков $d$, ранге $R$, ширине
+$W$, глубине $D$ и числе ветвей $J$ равно
+\begin{equation}\label{eq:msno-count}
+N_{\rm par}=J\Bigl[(d+1)RW+D(2W^2+W+R^2)+2W+2\Bigr]+2J .
+\end{equation}
+Например, $J=8$, $R=20$, $W=8$, $D=4$, $d=3$ дают $22\,432$ параметра —
+ровно столько, сколько в сохранённой серии \texttt{multiscale\_sample\_study}.
+Одноветвевой вариант того же бюджета ($J=1$, $W=46$, GELU) имеет
+$22\,488$ параметров. Это позволяет сравнивать архитектуры при почти
+одинаковом числе весов.
+
+\subsection{Запуск и проверка}
+
+Архитектура интегрирована в \texttt{PODOperator} пакета \texttt{eem.models} и включается
+флагом \texttt{--architecture multiscale}; в коде это
+\texttt{eem/sno/multiscale.py}. Например, из корня репозитория:
+\begin{verbatim}
+python3 -m eem.models train --dataset data/scattering_100x8 \
+  --architecture multiscale --rank 20 --width 8 --depth 4 --branches 8 \
+  --activation gelu --epochs 150 --batch-size 50 --learning-rate 1e-3 \
+  --output data/runs/multiscale_sno
+\end{verbatim}
+Запуск исходного варианта с $\sin$ получается заменой
+\texttt{--activation gelu} на \texttt{--activation sine}. Отдельный проект с руководством, ноутбуком и
+скриптом \texttt{run.py} находится в \texttt{eem/multiscale-sno/}; тесты
+архитектуры, масштаба выхода, обучения, сохранения и загрузки —
+в \texttt{eem/tests/test\_multiscale.py}. Ноутбук сравнивает активации
+$\sin$ и GELU и одноветвевую модель того же бюджета на одном датасете.
+
+На \texttt{scattering\_100x8} при 150 эпохах и seed 11 одноветвевой
+коэффициентный SNO того же бюджета ($J=1$, $W=46$, GELU) достигает средней
+тестовой ошибки $1{,}56\%$, то есть ветви здесь не дают выигрыша над
+одноветвевой моделью. Условия исходной серии (1000 обучающих полей,
+$k\in[0{,}1;4]$, фиксированное направление $\theta=0$) отличаются от
+\texttt{scattering\_100x8} (536 обучающих полей, восемь направлений,
+$k\in[1;2]$), поэтому вывод о выигрыше многомасштабной архитектуры нельзя
+переносить между этими данными без отдельного сравнения.
+
+% -------------------------------------------------------------------------
 \section{Численные результаты}\label{sec:results}
 
 \subsection{Данные и разбиение}
@@ -831,7 +946,7 @@ $6\cdot10^{-15}$ для $K,M_n,M_0,S_\alpha,B$;
 \item аудит меток датасета пересчитывает поля с нуля и требует побитового
 совпадения.
 \end{itemize}
-Итого 52 теста; время прогона — около 25~с.
+Итого 65 тестов; время прогона — около 25~с.
 
 % -------------------------------------------------------------------------
 \section{Ограничения и направления развития}
@@ -878,6 +993,9 @@ $\varepsilon(\hat u,u)$ & относительная ошибка в норме 
 $\Phi$, $r$, $c$ & POD-базис, ранг, коэффициенты ($\Phi^{*}M\Phi=I$)\\
 $\sigma_j$, $r_\perp$ & сингулярные значения, невязка усечения\\
 $L$, \texttt{modes} & длина последовательности и её усечение в SNO\\
+$J$, $s_j$, $\gamma_j$ & число ветвей, масштабы и веса MultiscaleSNO\\
+$W$, $D$ & ширина и глубина ветви\\
+$s$, $\hat a$ & масштаб выхода и нормированное предсказание MultiscaleSNO\\
 $\mathcal L$ & функция потерь~\eqref{eq:loss}\\
 \bottomrule
 \end{tabular}
@@ -894,9 +1012,9 @@ $\mathcal L$ & функция потерь~\eqref{eq:loss}\\
 \texttt{make eem-data} & генерирует датасет \texttt{scattering\_100x8}\\
 \texttt{make eem-multiscale} & считает GMsFEM-поля того же набора запросов\\
 \texttt{make eem-train} & обучает POD + SNO ($\approx25$~с, один поток)\\
-\texttt{make eem-test} & 52 теста: сборка, невязки, эталоны, POD/SVD/SNO\\
+\texttt{make eem-test} & 65 тестов: FEM, датасет, POD/SVD/SNO, MultiscaleSNO\\
 \texttt{make eem-manual} & рисует графики и собирает этот PDF\\
-\texttt{make eem-notebooks} & прогоняет четыре ноутбука самопроверки\\
+\texttt{make eem-notebooks} & прогоняет пять ноутбуков самопроверки\\
 \texttt{models predict} & инференс без МКЭ: поля по $(k,\theta)$\\
 \bottomrule
 \end{tabular}
@@ -914,7 +1032,9 @@ $\mathcal L$ & функция потерь~\eqref{eq:loss}\\
 \texttt{datasets/} & рецепт, генерация с докачкой, загрузка, split\\
 \texttt{pod/basis} & \texttt{PODBasis}: \eqref{eq:gram}--\eqref{eq:pod-encode}\\
 \texttt{sno/spectral} & \texttt{SpectralConv1d}, \texttt{SNOBlock}, SNO\\
+\texttt{sno/multiscale} & \texttt{MultiscaleSNO}: ветви и блок~\eqref{eq:msno-block}\\
 \texttt{models/emd} & encoder $\to$ model $\to$ decoder, потеря~\eqref{eq:loss}\\
+\texttt{multiscale-sno/} & проект, ноутбук и \texttt{run.py} MultiscaleSNO\\
 \texttt{utils/core}, \texttt{utils/metrics} & ввод-вывод, split, seed, метрика~\eqref{eq:relative}\\
 \texttt{viz}, \texttt{verify} & рисунки и независимые проверки\\
 \bottomrule

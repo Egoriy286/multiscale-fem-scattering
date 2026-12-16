@@ -26,7 +26,8 @@
   в каталог ``data/``;
 * :mod:`eem.pod` — базисы в согласованной массе ``M``: ``PODBasis``
   (комплексный) и ``SVDBasis`` (``Re``/``Im`` раздельно);
-* :mod:`eem.sno` — спектральные слои и спектральный нейрооператор (``torch``);
+* :mod:`eem.sno` — спектральные слои, SNO и многомасштабный коэффициентный
+  SNO (несколько ветвей с обучаемыми масштабами) (``torch``);
 * :mod:`eem.models` — сборка ``encoder → model → decoder`` и обучение;
 * :mod:`eem.utils` — самописные утилиты: ``core`` (ввод-вывод, split, seed,
   окружение) и ``metrics`` (единственная метрика пакета);
@@ -42,7 +43,7 @@ from __future__ import annotations
 
 import importlib
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 _SUBMODULES = ("fem", "datasets", "pod", "sno", "models", "utils", "viz", "verify", "gmsfem")
 
