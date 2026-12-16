@@ -143,13 +143,16 @@ class MultiscaleSNO(nn.Module):
             for _ in range(self.branch_count))
         self.gamma = nn.Parameter(torch.full((self.branch_count,), 1.0 / self.branch_count))
 
-    def forward(self, features: torch.Tensor) -> torch.Tensor:
+    def branch_contributions(self, features: torch.Tensor) -> torch.Tensor:
+        """Вклады ветвей ``γ_j F_j(s_j z)`` формы ``(batch, J, output_modes, 2)``."""
         if features.ndim != 2 or features.shape[1] != self.input_dim:
             raise ValueError(f"Ожидались признаки (batch, {self.input_dim})")
-        values = torch.stack([branch(scale * features)
-                              for scale, branch in zip(self.scales, self.branches)], dim=1)
-        weights = self.gamma.reshape(1, -1, 1, 1)
-        return (values * weights).sum(dim=1)
+        return torch.stack([weight * branch(scale * features)
+                            for weight, scale, branch in zip(self.gamma, self.scales,
+                                                              self.branches)], dim=1)
+
+    def forward(self, features: torch.Tensor) -> torch.Tensor:
+        return self.branch_contributions(features).sum(dim=1)
 
     def branch_diagnostics(self) -> dict:
         """Текущие (обученные) масштабы ветвей и их веса."""

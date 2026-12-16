@@ -64,6 +64,9 @@ class MultiscaleArchitectureTests(unittest.TestCase):
         output = model(features)
         self.assertEqual(tuple(output.shape), (5, 7, 2))
         self.assertTrue(self.torch.isfinite(output).all())
+        contributions = model.branch_contributions(features)
+        self.assertEqual(tuple(contributions.shape), (5, 3, 7, 2))
+        self.torch.testing.assert_close(contributions.sum(dim=1), output)
         manual = sum(float(weight) * branch(float(scale) * features)
                      for weight, scale, branch in zip(model.gamma.detach(), model.scales.detach(),
                                                       model.branches))

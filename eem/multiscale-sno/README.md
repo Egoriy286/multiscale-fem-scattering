@@ -54,8 +54,8 @@ train; потеря равна той же относительной FEM-мет
 
 | Активация | seed 11 | seed 29 |
 | --- | ---: | ---: |
-| `sine` | 26,94% | 16,52% |
-| `gelu` | **6,42%** | **6,62%** |
+| `sine` | 26,85% | 16,52% |
+| `gelu` | **6,66%** | **6,73%** |
 
 Обе модели имеют 22 432 параметра; различие — только активация. `sine`
 сильнее подгоняет train (2,7–3,4%) и хуже переносит на validation/test,
@@ -94,7 +94,8 @@ python3 eem/multiscale-sno/run.py --quick --output /tmp/multiscale_sno_quick
 
 Ноутбук: [`multiscale_sno.ipynb`](multiscale_sno.ipynb). Он проходит путь
 от POD-базы до обучения и инференса, сравнивает `gelu`/`sine` и одноветвевой
-вариант того же бюджета. Запуск без браузера:
+вариант того же бюджета, строит кривые train/validation, вклад ветвей по `k`
+и профили ошибки по `k`/`θ`. Запуск без браузера:
 
 ```bash
 docker compose exec -T dolfinx-complex python3 -m nbconvert --to notebook --execute \
