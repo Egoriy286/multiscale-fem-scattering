@@ -842,6 +842,50 @@ $k\in[0{,}1;4]$, фиксированное направление $\theta=0$) �
 $k\in[1;2]$), поэтому вывод о выигрыше многомасштабной архитектуры нельзя
 переносить между этими данными без отдельного сравнения.
 
+\subsection{Три диапазона волнового числа}\label{sec:msno-bands}
+
+Скрипт \texttt{eem/multiscale-sno/bands.py} независимо обучает модели на
+трёх eem-датасетах: 100 частот $\times$ 8 направлений, одинаковые материал и
+сетка $h=0{,}04$, split 536/136/128, меняется только диапазон $k$.
+MultiscaleSNO и одноветвевой SNO обучаются по 150 эпох с batch 50, Adam
+$\mathrm{lr}=10^{-3}$, weight decay $10^{-4}$; штатный eem SNO — 150 эпох,
+batch 32, $\mathrm{lr}=5\cdot10^{-3}$, weight decay $10^{-5}$. Использованы
+seed 11 и 29. Во всех трёх наборах по 100 частот, поэтому шаг по $k$ разный
+(0{,}02, 0{,}06 и 0{,}20): сравнение идёт при одинаковом числе train-полей,
+а не только при одинаковой длине волны. Случаи $k=0$ (нулевое рассеянное поле) исключены из
+усреднения; checkpoint выбирается по validation. В таблице~\ref{tab:msno-bands}
+приведена средняя индивидуальная тестовая относительная L2-ошибка в
+процентах, среднее $\pm$ SD по двум seed.
+
+\begin{table}[htbp]
+\centering
+\small
+\caption{Три диапазона $k$ в фиксированном eem-протоколе. POD-пол — ошибка
+проекции test-полей на train-POD ранга 20 (MultiscaleSNO и одна ветвь) или
+ранга 24 (eem SNO).}\label{tab:msno-bands}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Диапазон $k$ & MultiscaleSNO & 1 ветвь & eem SNO & пол $r=20$ & пол $r=24$\\
+\midrule
+$[0,2]$ & $55{,}68\pm0{,}69$ & $33{,}27\pm4{,}86$ & $\mathbf{2{,}56\pm0{,}59}$ & 0{,}23 & 0{,}11\\
+$[0,6]$ & $89{,}08\pm0{,}99$ & $91{,}45\pm2{,}55$ & $\mathbf{39{,}96\pm0{,}22}$ & 37{,}26 & 32{,}06\\
+$[0,20]$ & $97{,}47\pm0{,}09$ & $99{,}24\pm0{,}01$ & $\mathbf{90{,}85\pm0{,}86}$ & 82{,}88 & 81{,}07\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+На $[0,2]$ POD-пол мал, но \texttt{MultiscaleSNO} существенно уступает
+штатному eem SNO и одноветвевой модели; дополнительная проверка seed 11 с
+1000 эпохами уменьшает его ошибку до $35{,}20\%$, но разрыв сохраняется.
+На $[0,6]$ и $[0,20]$ уже сам POD-пол при фиксированных рангах равен
+десяткам процентов, поэтому эти строки характеризуют ограничение
+представления, а не предельное качество архитектуры. Для контекста: в
+\texttt{highk\_svd\_gmsfem} (CG3-эталон, ранг 192, перенос, $N=2000$)
+сохранённый \texttt{experiments/highk\_svd\_gmsfem/results/per\_k.csv} даёт на тех же поддиапазонах $1{,}71\%$,
+$1{,}16\%$ и $1{,}88\%$; это другой протокол сетки, ранга и переноса.
+Результаты и полные истории лежат в
+\texttt{eem/multiscale-sno/results/bands.json}.
+
 % -------------------------------------------------------------------------
 \section{Численные результаты}\label{sec:results}
 
@@ -948,7 +992,7 @@ $6\cdot10^{-15}$ для $K,M_n,M_0,S_\alpha,B$;
 \item аудит меток датасета пересчитывает поля с нуля и требует побитового
 совпадения.
 \end{itemize}
-Итого 65 тестов; время прогона — около 25~с.
+Итого 66 тестов; время прогона — около 25~с.
 
 % -------------------------------------------------------------------------
 \section{Ограничения и направления развития}
@@ -1014,10 +1058,11 @@ $\mathcal L$ & функция потерь~\eqref{eq:loss}\\
 \texttt{make eem-data} & генерирует датасет \texttt{scattering\_100x8}\\
 \texttt{make eem-multiscale} & считает GMsFEM-поля того же набора запросов\\
 \texttt{make eem-train} & обучает POD + SNO ($\approx25$~с, один поток)\\
-\texttt{make eem-test} & 65 тестов: FEM, датасет, POD/SVD/SNO, MultiscaleSNO\\
+\texttt{make eem-test} & 66 тестов: FEM, датасет, POD/SVD/SNO, MultiscaleSNO\\
 \texttt{make eem-manual} & рисует графики и собирает этот PDF\\
 \texttt{make eem-notebooks} & прогоняет пять ноутбуков самопроверки\\
 \texttt{models predict} & инференс без МКЭ: поля по $(k,\theta)$\\
+\texttt{multiscale-sno/bands.py} & три диапазона $k$: обучение и \texttt{results/bands.json}\\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -1036,7 +1081,7 @@ $\mathcal L$ & функция потерь~\eqref{eq:loss}\\
 \texttt{sno/spectral} & \texttt{SpectralConv1d}, \texttt{SNOBlock}, SNO\\
 \texttt{sno/multiscale} & \texttt{MultiscaleSNO}: ветви и блок~\eqref{eq:msno-block}\\
 \texttt{models/emd} & encoder $\to$ model $\to$ decoder, потеря~\eqref{eq:loss}\\
-\texttt{multiscale-sno/} & проект, ноутбук и \texttt{run.py} MultiscaleSNO\\
+\texttt{multiscale-sno/} & проект, ноутбук, \texttt{run.py}, \texttt{bands.py}\\
 \texttt{utils/core}, \texttt{utils/metrics} & ввод-вывод, split, seed, метрика~\eqref{eq:relative}\\
 \texttt{viz}, \texttt{verify} & рисунки и независимые проверки\\
 \bottomrule

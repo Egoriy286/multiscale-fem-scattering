@@ -269,5 +269,44 @@ class HistoricalCheckpointTests(unittest.TestCase):
         self.assertLess(float(error.max()), 1e-5)
 
 
+class BandStudyTests(unittest.TestCase):
+    """Три диапазона: служебные функции и наличие сохранённого отчёта."""
+
+    def test_band_helpers_and_saved_results(self):
+        import importlib.util
+        import json
+        path = REPO / "eem/multiscale-sno/bands.py"
+        spec = importlib.util.spec_from_file_location("eem_multiscale_bands", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        stats = module._metric_stats(np.asarray([0.01, 0.02, 0.03]))
+        self.assertAlmostEqual(stats["mean_pct"], 2.0)
+        self.assertAlmostEqual(stats["median_pct"], 2.0)
+        self.assertAlmostEqual(stats["max_pct"], 3.0)
+
+        class Dataset:
+            k0 = np.asarray([0.0, 1.0, 0.0, 2.0])
+
+            @staticmethod
+            def split_indices():
+                return (np.asarray([0, 1]), np.asarray([2, 3]),
+                        np.asarray([], dtype=np.int64))
+
+        np.testing.assert_array_equal(module._positive_indices(Dataset(), "train"),
+                                      np.asarray([1]))
+        np.testing.assert_array_equal(module._positive_indices(Dataset(), "validation"),
+                                      np.asarray([3]))
+
+        results = json.loads(
+            (REPO / "eem/multiscale-sno/results/bands.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(results["bands"]), {"low", "mid", "high"})
+        for band in results["bands"].values():
+            self.assertEqual(set(band["models"]), {"multiscale", "single", "sno"})
+            for model in band["models"].values():
+                self.assertIn("test_mean_pct", model)
+                self.assertTrue(np.isfinite(model["test_mean_pct"]["mean"]))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -90,7 +90,7 @@ make docker-up
 make eem-data        # data/scattering_100x8: 100 частот × 8 направлений
 make eem-multiscale  # крупные (GMsFEM) поля в том же каталоге
 make eem-inspect
-make eem-test        # 65 тестов: сборка, невязки, эталоны, датасет, POD/SNO/MultiscaleSNO
+make eem-test        # 66 тестов: сборка, невязки, эталоны, датасет, POD/SNO/MultiscaleSNO
 make eem-train       # обучить POD+SNO на data/scattering_100x8 (~25 с CPU)
 make eem-manual      # методичка: графики + LaTeX → eem/manual/main.pdf
 make eem-notebooks   # исполнить пять ноутбуков самопроверки
@@ -116,7 +116,10 @@ python3 -m eem.models predict --run data/runs/sno --k 1.0:2.0:11 --theta 0:6.283
 и руководство [`eem/multiscale-sno/README.md`](eem/multiscale-sno/README.md).
 Активации `gelu`/`sine` переключаются `OperatorConfig(activation=...)`;
 на `data/scattering_100x8` GELU оказалась заметно лучше `sine`
-(подробности и ограничения — в руководстве).
+(подробности и ограничения — в руководстве). Численные результаты для
+`k∈[0,2]`, `[0,6]`, `[0,20]` (три независимых eem-датасета) и обсуждение
+ограничения среднего/высокого диапазона — в
+[`eem/multiscale-sno/README.md`](eem/multiscale-sno/README.md).
 
 Измеренный baseline на `data/scattering_100x8`: POD rank 24 + SNO
 (`width=64`, `depth=4`, `modes=24`, 150 эпох) даёт на test mean **0,553 %**
