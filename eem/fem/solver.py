@@ -8,7 +8,7 @@
 локальной области собираются только по её треугольникам, поэтому вырезание
 подматрицы из глобальной матрицы не используется.
 
-``MultiscaleSolver`` (см. :mod:`eem.fem.multiscale`) строится поверх
+``MultiscaleSolver`` (см. :mod:`eem.gmsfem.multiscale`) строится поверх
 :class:`HelmholtzSolver` и переиспользует его факторы.
 """
 
@@ -237,6 +237,8 @@ class HelmholtzSolver:
     # -- решения -----------------------------------------------------------
     def solve(self, material: MaterialField, k: float, direction=(1.0, 0.0)) -> np.ndarray:
         """Рассеянное поле ``u_s`` для одной пары ``(k, d)``."""
+        if float(k) == 0.0:  # k=0: рассеянное поле тождественно нулевое, факторизация не нужна
+            return np.zeros(self.mesh.ndofs, dtype=np.complex128)
         from .model import contrast_rhs
         started = perf_counter()
         rhs = contrast_rhs(self.mesh, material, k, direction)
@@ -254,6 +256,8 @@ class HelmholtzSolver:
                          thetas: np.ndarray) -> np.ndarray:
         """Поля для набора направлений при одной факторизации: форма ``(len(thetas), ndofs)``."""
         thetas = np.atleast_1d(np.asarray(thetas, dtype=float))
+        if float(k) == 0.0:  # k=0: все рассеянные поля тождественно нулевое
+            return np.zeros((len(thetas), self.mesh.ndofs), dtype=np.complex128)
         factor = self._factor(material, k)
         operator = self.matrices(material).operator(k)
         result = np.empty((len(thetas), self.mesh.ndofs), dtype=np.complex128)

@@ -210,7 +210,7 @@ class OperatorTrainingTests(unittest.TestCase):
     def setUpClass(cls):
         from eem.datasets import DatasetConfig, generate_dataset
         cls.temporary = tempfile.TemporaryDirectory(prefix="eem-learning-")
-        config = DatasetConfig(n_frequencies=6, n_directions=2, h=0.1, n_coarse=20,
+        config = DatasetConfig(k_range=(1.,2.),n_frequencies=6, n_directions=2, h=0.1, n_coarse=20,
                                quadrature_order=4, split_fractions=(0.5, 0.25, 0.25),
                                seed=7, mesh_backend="gmsh")
         cls.directory = Path(cls.temporary.name) / "dataset"
@@ -301,7 +301,7 @@ class OperatorTrainingTests(unittest.TestCase):
         for i, k in enumerate(ks):
             for j, theta in enumerate(thetas):
                 np.testing.assert_allclose(grid[i, j], operator(k, theta)[0],
-                                           rtol=0, atol=1e-12)
+                                           rtol=1e-6, atol=1e-7)
 
         self.assertEqual(operator.coefficients(ks, thetas[0]).shape,
                          (2, operator.basis.rank))

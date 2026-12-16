@@ -27,11 +27,31 @@ from .model import (
     assemble_matrices, build_problem, contrast_rhs, contrast_rhs_ufl, draw_material,
     incident_field, load_mesh, mass_matrix, material_from_case, verify_against_dolfinx,
 )
-from .multiscale import (
-    CoarseSpace, MultiscaleSolver, build_coarse_space, coarse_p1_prolongation,
-    partition_of_unity, solve_reduced,
-)
 from ..utils.metrics import relative_l2
+
+# Lazy reexports to avoid the circular import between `eem.fem` and
+# `eem.gmsfem` (which itself imports from `eem.fem`). The attributes are
+# resolved on first access via module-level `__getattr__` (PEP 562).
+_LAZY_REEXPORTS = {
+    "CoarseSpace": "gmsfem.multiscale",
+    "MultiscaleSolver": "gmsfem.multiscale",
+    "build_coarse_space": "gmsfem.multiscale",
+    "coarse_p1_prolongation": "gmsfem.multiscale",
+    "partition_of_unity": "gmsfem.multiscale",
+    "solve_reduced": "gmsfem.multiscale",
+}
+
+
+def __getattr__(name):
+    target = _LAZY_REEXPORTS.get(name)
+    if target is not None:
+        import importlib
+
+        module = importlib.import_module(f"..{target}", __name__)
+        value = getattr(module, name)
+        globals()[name] = value  # cache so subsequent lookups skip __getattr__
+        return value
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 __all__ = [
     "HelmholtzSolver", "MultiscaleSolver", "FineMesh", "FineMatrices", "FineScaleProblem",

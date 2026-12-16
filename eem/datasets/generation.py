@@ -261,7 +261,7 @@ def generate_multiscale_fields(directory: str | Path, *, n_coarse: int = 10,
     target.mkdir(parents=True, exist_ok=True)
     started = perf_counter()
     from ..fem.model import MaterialField, load_mesh
-    from ..fem.multiscale import MultiscaleSolver
+    from ..gmsfem.multiscale import MultiscaleSolver
     from ..fem.solver import HelmholtzSolver
 
     mesh = load_mesh(root / "etal.msh", quadrature_order=int(dataset.config.quadrature_order)

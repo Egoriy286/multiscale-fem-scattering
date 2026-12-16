@@ -478,8 +478,8 @@ def _direction(direction) -> np.ndarray:
 
 def _check_wavenumber(k: float) -> float:
     k = float(k)
-    if not np.isfinite(k) or k <= 0:
-        raise ValueError("Волновое число k должно быть положительным и конечным")
+    if not np.isfinite(k) or not (0.0 <= k <= 20.0):
+        raise ValueError("Волновое число k должно быть конечным и лежать в диапазоне 0 <= k <= 20")
     return k
 
 

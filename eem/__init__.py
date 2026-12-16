@@ -9,7 +9,7 @@
     solver = eem.fem.HelmholtzSolver(mesh)
     u_s = solver.solve(material, k=1.0, direction=(1.0, 0.0))
 
-    dataset = eem.datasets.load_dataset("data/scattering_100x8")
+    dataset = eem.datasets.load_dataset("data/scattering_k0_20")
     basis = eem.pod.PODBasis.fit(dataset.u_scat[dataset.split_indices()[0]], rank=24,
                                  mass=dataset.mass_matrix)
     operator = eem.models.PODOperator.fit(dataset, eem.models.OperatorConfig(rank=24))
@@ -44,7 +44,7 @@ import importlib
 
 __version__ = "0.3.0"
 
-_SUBMODULES = ("fem", "datasets", "pod", "sno", "models", "utils", "viz", "verify")
+_SUBMODULES = ("fem", "datasets", "pod", "sno", "models", "utils", "viz", "verify", "gmsfem")
 
 __all__ = list(_SUBMODULES) + ["__version__"]
 

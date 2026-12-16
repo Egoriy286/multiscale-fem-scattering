@@ -1,8 +1,8 @@
 """CLI: ``python3 -m eem.models {train,predict,evaluate}``.
 
-    python3 -m eem.models train  --dataset data/scattering_100x8 --output data/runs/sno
-    python3 -m eem.models predict --run data/runs/sno --k 1.0:2.0:11
-    python3 -m eem.models evaluate --run data/runs/sno
+    python3 -m eem.models train  --dataset data/scattering_k0_20 --output data/runs/sno_k0_20
+    python3 -m eem.models predict --run data/runs/sno_k0_20 --k 0:20:21
+    python3 -m eem.models evaluate --run data/runs/sno_k0_20
 """
 
 from __future__ import annotations
@@ -16,12 +16,12 @@ import numpy as np
 from ..datasets import load_dataset
 from .emd import OperatorConfig, PODOperator
 
-DEFAULT_DATA = Path("data/scattering_100x8")
-DEFAULT_RUN = Path("data/runs/sno")
+DEFAULT_DATA = Path("data/scattering_k0_20")
+DEFAULT_RUN = Path("data/runs/sno_k0_20")
 
 
 def parse_values(spec: str) -> np.ndarray:
-    """``1.5`` | ``1.2,1.5`` | ``1.0:2.0:11`` (start:stop:count) → массив."""
+    """``1.5`` | ``1.2,1.5`` | ``0:20:21`` (start:stop:count) → массив."""
     spec = spec.strip()
     if ":" in spec:
         start, stop, count = (float(part) for part in spec.split(":"))
@@ -63,7 +63,7 @@ def _parser() -> argparse.ArgumentParser:
                          help="взять запросы из датасета вместо --k/--theta")
     predict.add_argument("--split", default="test")
     predict.add_argument("--indices", type=int, nargs="+", default=None)
-    predict.add_argument("--k", default=None, help="1.0 | 1.0,1.5 | 1.0:2.0:11")
+    predict.add_argument("--k", default=None, help="1.0 | 1.0,1.5 | 0:20:21")
     predict.add_argument("--theta", default=None, help="то же; по умолчанию 8 направлений")
     predict.add_argument("--output", type=Path, default=None)
 

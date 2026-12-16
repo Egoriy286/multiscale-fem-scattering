@@ -23,7 +23,7 @@ from pathlib import Path
 import numpy as np
 
 MEDIUM_MODES = ("static", "variable")
-DEFAULT_OUTPUT = "data/scattering_100x8"
+DEFAULT_OUTPUT = "data/scattering_k0_20"
 
 
 @dataclass(frozen=True)
@@ -34,7 +34,7 @@ class DatasetConfig:
     case: str | None = "notebook"
     n_frequencies: int = 100
     n_directions: int = 8
-    k_range: tuple = (1.0, 2.0)
+    k_range: tuple = (0.0, 20.0)
     h: float = 0.04
     n_coarse: int = 10
     seed: int = 2026
@@ -92,7 +92,9 @@ def validate_config(config: DatasetConfig) -> DatasetConfig:
     if not (isinstance(config.h, Real) and not isinstance(config.h, bool)
             and np.isfinite(config.h) and config.h > 0):
         raise ValueError("h должно быть положительным конечным числом")
-    _interval("k_range", config.k_range, strict=True)
+    k = np.asarray(config.k_range, dtype=float)
+    if k.shape != (2,) or not np.all(np.isfinite(k)) or not 0 <= k[0] < k[1] <= 20:
+        raise ValueError("k_range требует 0 <= lo < hi <= 20")
     _interval("alpha_range", config.alpha_range)
     _interval("n_range", config.n_range)
     active = np.asarray(config.active_range, dtype=float)

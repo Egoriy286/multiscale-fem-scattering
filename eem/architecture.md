@@ -9,7 +9,8 @@ eem/
   fem/        readers.py   .msh → массивы (gmsh+physical surfaces, DOLFINx), генерация сеток
               model.py     P1-комплекс: K, M_n, M_0, S_α, B, rhs, материалы, FineMesh
               solver.py    HelmholtzSolver: LU-кэш по (материал, k), локальные задачи
-              multiscale.py  GMsFEM: χ, локальный спектр Type 1/2, P, Галёркин
+              multiscale.py  устарел: вынесен в пакет eem/gmsfem/ (см. ниже)
+  gmsfem/     multiscale.py  GMsFEM поверх eem.fem: χ, спектр Type 1/2, P, Галёркин
   datasets/   config.py    DatasetConfig, план, валидация рецепта
               generation.py  поля МКЭ, крупные поля, resume по битовой карте
               loading.py   ScatteringData: поля, split, кэш матрицы масс
@@ -23,6 +24,17 @@ eem/
   viz.py      рисунки: среда, поля, ошибки, базис, спектр, сходимость
   verify.py   независимые проверки: DOLFINx/PETSc-решение, эталоны, аудит меток
 ```
+
+> **Примечание.** Модуль `fem/multiscale.py` заменён пакетом
+> [`eem/gmsfem/`](gmsfem/__init__.py) (тот же API: `build_coarse_space`,
+> `MultiscaleSolver`, `solve_reduced` и др.); `fem/multiscale.py` сохранён
+> только для совместимости старых сценариев и более не развивается.
+> Напоминание о физике: при `k = 0` рассеяние отсутствует — падающая плоская
+> волна превращается в константу, поле рассеяния тождественно равно нулю, и
+> такая частота не несёт информации об операторе. При больших `k` (верхняя
+> граница `k_range`, вплоть до 20) решение быстро осциллирует, и сетка `h`
+> должна убегать вперёд по `k`, иначе фиксированная сетка перестаёт
+> гарантировать сходимость — сходимая оценка по сетке здесь не универсальна.
 
 Зависимости строго в одну сторону: `utils → fem → datasets → pod → sno → models`.
 `import eem` ленивый: ни DOLFINx, ни gmsh, ни torch не подгружаются.
@@ -49,10 +61,10 @@ data/runs/<run>/  pod.npz, model.pt, operator.json, geometry.npz, metrics.json
 ## Инференс
 
 ```python
-operator = eem.models.PODOperator.load("data/runs/sno")
+operator = eem.models.PODOperator.load("data/runs/sno_k0_20")
 operator(1.5, 0.7)                       # поле u_s на узлах
 operator.predict_grid(ks, thetas)        # (len(ks), len(thetas), nodes)
 operator.geometry()                      # узлы/треугольники для рисунков
 ```
 
-`python3 -m eem.models predict --run data/runs/sno --k 1.0:2.0:11`.
+`python3 -m eem.models predict --run data/runs/sno_k0_20 --k 0:20:21`.

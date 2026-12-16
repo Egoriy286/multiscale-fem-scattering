@@ -3,7 +3,7 @@
     from eem.models import OperatorConfig, PODOperator
     from eem.datasets import load_dataset
 
-    dataset = load_dataset("data/scattering_100x8")
+    dataset = load_dataset("data/scattering_k0_20")
     operator = PODOperator.fit(dataset, OperatorConfig(rank=24, width=64, depth=4))
     print(operator.evaluate(dataset, "test")["mean"])
     operator.save("data/runs/sno_baseline")

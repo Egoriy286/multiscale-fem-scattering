@@ -24,13 +24,25 @@ F(v)   = ∫ (1 - alpha) ∇u_i·∇v̄ dx + k² ∫ (n - 1) u_i v̄ dx.
 | [`fem/readers.py`](fem/readers.py) | чтение `.msh`: **gmsh** с physical surfaces/curves (по умолчанию) и DOLFINx; согласование узлов; генерация и кэш сеток |
 | [`fem/model.py`](fem/model.py) | сетка `FineMesh`, материалы `MaterialField`, элементные матрицы, правая часть, `FineScaleProblem` |
 | [`fem/solver.py`](fem/solver.py) | `HelmholtzSolver` (LU-кэш по паре материал/частота), локальные задачи, L2-нормы |
-| [`fem/multiscale.py`](fem/multiscale.py) | функции разбиения `χ`, спектральный базис Type 1/2, пролонгация `P`, Галёркин |
+| [`fem/multiscale.py`](fem/multiscale.py) | устарел — заменён пакетом [`gmsfem/`](gmsfem/__init__.py), сохранён для совместимости |
+| [`gmsfem/`](gmsfem/__init__.py) | GMsFEM поверх `eem.fem`: функции разбиения `χ`, спектральный базис Type 1/2, пролонгация `P`, Галёркин |
 | [`datasets/`](datasets) | рецепт, планирование, генерация, загрузка и инспекция датасетов |
 | [`pod/`](pod) | базисы в согласованной массе `M`: `PODBasis` (комплексный) и `SVDBasis` (`Re`/`Im` раздельно) |
 | [`sno/`](sno) | спектральные слои (Чебышёв/Фурье) и `SpectralNeuralOperator` (PyTorch) |
 | [`models/`](models) | `Encoder → SNO → Decoder`, обучение, оценка, сохранение; CLI `python3 -m eem.models` |
 | [`utils/core.py`](utils/core.py) | самописные утилиты: атомарный ввод-вывод, split по группам, seed, окружение |
 | [`utils/metrics.py`](utils/metrics.py) | единственная метрика пакета — относительная комплексная P1 L2 |
+
+**GMsFEM вместо `fem/multiscale.py`.** Многомасштабная редукция вынесена в
+пакет [`eem/gmsfem/`](gmsfem/__init__.py) с тем же API (`build_coarse_space`,
+`MultiscaleSolver`, `solve_reduced` и др.); `fem/multiscale.py` оставлен
+только для совместимости и более не развивается. Два физических предостережения:
+при `k = 0` падающая плоская волна сводится к константе, и поле рассеяния
+тождественно равно нулю — рассеивать нечего, нулевая частота оператору ничего
+не даёт. При больших `k` (верхняя граница `k_range` до 20) решение быстро
+осциллирует: сеточная погрешность растёт, и фиксированная сетка `h` перестаёт
+гарантировать сходимость — для высоких частот `h` нужно уменьшать вместе с `k`
+(универсальной сеточной оценки здесь нет).
 | [`viz.py`](viz.py) | рисунки: материалы, поля, ошибки, крупный базис, спектр, сходимость |
 | [`verify.py`](verify.py) | независимые проверки: DOLFINx/PETSc-решение, невязки, эталоны, аудит меток |
 | [`architecture.md`](architecture.md) | карта кода и контракты (полные формулы — в методичке) |
@@ -54,7 +66,7 @@ F(v)   = ∫ (1 - alpha) ∇u_i·∇v̄ dx + k² ∫ (n - 1) u_i v̄ dx.
 * `"auto"` — DOLFINx, если он доступен, иначе gmsh.
 
 ```python
-mesh = eem.fem.load_mesh("data/scattering_100x8/etal.msh", backend="gmsh")
+mesh = eem.fem.load_mesh("data/scattering_k0_20/etal.msh", backend="gmsh")
 print(mesh.readout.physical_surfaces, mesh.readout.physical_curves)
 ```
 
@@ -178,7 +190,7 @@ POD, тождество `‖u − mean‖² = ‖c‖² + ‖r‖²`, монот
 
 ```python
 import eem
-dataset = eem.datasets.load_dataset("data/scattering_100x8")
+dataset = eem.datasets.load_dataset("data/scattering_k0_20")
 
 basis = eem.pod.PODBasis.fit(dataset.u_scat[dataset.split_indices()[0]], rank=24,
                              mass=dataset.mass_matrix)
@@ -215,7 +227,7 @@ operator.save("data/runs/sno_baseline")
 
 ```python
 import eem
-operator = eem.models.PODOperator.load("data/runs/sno")
+operator = eem.models.PODOperator.load("data/runs/sno_k0_20")
 operator(1.5, 0.7)                      # поле u_s на узлах, (n, nodes)
 operator.coefficients(1.5, 0.7)         # 24 POD-коэффициента
 operator.predict_grid([1.2, 1.5, 1.8], np.linspace(0, 2*np.pi, 8, endpoint=False))
@@ -223,13 +235,13 @@ operator.predict_grid([1.2, 1.5, 1.8], np.linspace(0, 2*np.pi, 8, endpoint=False
 ```
 
 ```bash
-# бегущая строка инференса: любые k в [1,2] и любые направления
-python3 -m eem.models predict --run data/runs/sno \
-    --k 1.0:2.0:11 --theta 0:6.283185307179586:8 --output tmp/inference.npz
+# бегущая строка инференса: любые k в [0,20] и любые направления
+python3 -m eem.models predict --run data/runs/sno_k0_20 \
+    --k 0:20:21 --theta 0:6.283185307179586:8 --output tmp/inference.npz
 
 # или по строкам датасета (проверка на test)
-python3 -m eem.models predict --run data/runs/sno \
-    --dataset data/scattering_100x8 --split test
+python3 -m eem.models predict --run data/runs/sno_k0_20 \
+    --dataset data/scattering_k0_20 --split test
 ```
 
 Каталог запуска самодостаточен: `save` кладёт рядом с весами `geometry.npz`
@@ -249,11 +261,11 @@ python3 -m eem.models predict --run data/runs/sno \
 CLI обучения и оценки:
 
 ```bash
-make eem-train      # data/scattering_100x8 → data/runs/sno (150 эпох, ~25 с CPU)
+make eem-train      # data/scattering_k0_20 → data/runs/sno_k0_20 (150 эпох, ~25 с CPU)
 # покомпонентный SVD-базис вместо комплексного POD:
 python3 -m eem.models train --spatial-basis svd --rank 24 --rank-imag 24 --output data/runs/svd
-python3 -m eem.models train --dataset data/scattering_100x8 --output data/runs/sno
-python3 -m eem.models evaluate --dataset data/scattering_100x8 --run data/runs/sno
+python3 -m eem.models train --dataset data/scattering_k0_20 --output data/runs/sno_k0_20
+python3 -m eem.models evaluate --dataset data/scattering_k0_20 --run data/runs/sno_k0_20
 ```
 
 Измеренный baseline (дефолт: `rank=24`, `width=64`, `depth=4`, `modes=24`,
@@ -270,13 +282,13 @@ POD-моды вредит, поэтому оно выключено по умо�
 
 ```bash
 make eem-plan        # план без FEM и записи на диск
-make eem-data        # посчитать поля и записать data/scattering_100x8
+make eem-data        # посчитать поля и записать data/scattering_k0_20
 make eem-multiscale  # добавить крупные (GMsFEM) поля в том же каталоге
 make eem-inspect     # размеры, split, sha256
 make eem-test        # тесты пакета
 ```
 
-По умолчанию: `case=notebook`, `k∈[1,2]`, 100 частот × 8 направлений,
+По умолчанию: `case=notebook`, `k∈[0,20]`, 100 частот × 8 направлений,
 `h=0.04`, `n_coarse=10`, split по частотам 67/17/16. Параметры переопределяются
 через `EEM_ARGS`, например
 `make eem-data EEM_OUTPUT=data/var_50x8 EEM_ARGS="--medium-mode variable --n-frequencies 50"`.
@@ -284,10 +296,10 @@ make eem-test        # тесты пакета
 Внутри — CLI:
 
 ```bash
-python3 -m eem.datasets plan     --output data/scattering_100x8
-python3 -m eem.datasets generate --output data/scattering_100x8
-python3 -m eem.datasets inspect  --output data/scattering_100x8
-python3 -m eem.datasets multiscale --output data/scattering_100x8 \
+python3 -m eem.datasets plan     --output data/scattering_k0_20
+python3 -m eem.datasets generate --output data/scattering_k0_20
+python3 -m eem.datasets inspect  --output data/scattering_k0_20
+python3 -m eem.datasets multiscale --output data/scattering_k0_20 \
     --n-coarse 10 --max-modes 16 --basis-type 2
 ```
 
@@ -353,3 +365,5 @@ dataset.relative_l2(dataset.u_scat, prediction)            # согласова�
   неверное решение.
 * Материалы хранятся по группам частот: в режиме `static` — одна строка,
   в `variable` — своя среда на каждую группу.
+
+См. также: [Масштабная SNO-модель — multiscale-sno](multiscale-sno/README.md)

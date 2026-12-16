@@ -25,8 +25,8 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(plan["samples"], 10)
         self.assertEqual([split["samples"] for split in plan["splits"]], [6, 2, 2])
         self.assertEqual(len(plan["frequencies"]), 5)
-        self.assertEqual(plan["frequencies"][0], 1.0)
-        self.assertEqual(plan["frequencies"][-1], 2.0)
+        self.assertEqual(plan["frequencies"][0], 0.0)
+        self.assertEqual(plan["frequencies"][-1], 20.0)
 
     def test_queries_are_deterministic_and_disjoint(self):
         first, second = make_queries(SMALL), make_queries(SMALL)
@@ -38,8 +38,10 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(len(np.unique(first["split"][first["frequency_id"] == group])), 1)
 
     def test_invalid_recipes_are_rejected(self):
-        with self.assertRaises(ValueError):
-            plan_dataset(DatasetConfig(k_range=(2.0, 2.0)))
+        for bad in ((0.0, 0.0), (-1.0, 5.0), (0.0, 25.0), (5.0, 1.0)):
+            with self.assertRaises(ValueError):
+                plan_dataset(DatasetConfig(k_range=bad))
+        plan_dataset(DatasetConfig(k_range=(0.0, 20.0)))  # корректная граница
         with self.assertRaises(ValueError):
             plan_dataset(DatasetConfig(n_frequencies=3, split_fractions=(0.67, 0.17, 0.16)))
         with self.assertRaises(ValueError):

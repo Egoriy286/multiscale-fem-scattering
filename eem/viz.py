@@ -217,7 +217,7 @@ def plot_coarse_basis(mesh, space, vertex: int, modes: int = 4, *, part: str = "
                       panel_size=(4.2, 3.6), circle=None, cmap: str = "RdBu_r"):
     """Несколько базисных функций окрестности крупной вершины.
 
-    ``space`` — :class:`eem.fem.multiscale.CoarseSpace`; столбцы
+    ``space`` — :class:`eem.gmsfem.multiscale.CoarseSpace`; столбцы
     ``vertex*max_modes + j`` — моды ``j`` этой вершины. ``circle=(x, y, r)``
     отмечает центр окрестности.
     """

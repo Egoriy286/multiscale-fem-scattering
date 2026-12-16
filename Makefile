@@ -3,7 +3,7 @@ SAMPLE_PYTHON ?= .venv/bin/python
 EXPERIMENT ?= mscale_fno_100
 
 # Пакет eem: рецепт датасета по умолчанию (см. eem/README.md)
-EEM_OUTPUT ?= data/scattering_100x8
+EEM_OUTPUT ?= data/scattering_k0_20
 EEM_ARGS ?= --n-frequencies 100 --n-directions 8
 EEM_COARSE ?= --n-coarse 10 --max-modes 16 --basis-type 2
 
@@ -43,7 +43,7 @@ eem-test: docker-up
 	bash scripts/docker.sh compose exec -T dolfinx-complex python3 -m unittest discover -s eem/tests -v
 
 eem-train: docker-up
-	bash scripts/docker.sh compose exec -T -e OMP_NUM_THREADS=1 dolfinx-complex python3 -u -m eem.models train --dataset $(EEM_OUTPUT) --output data/runs/sno --epochs 150
+	bash scripts/docker.sh compose exec -T -e OMP_NUM_THREADS=1 dolfinx-complex python3 -u -m eem.models train --dataset $(EEM_OUTPUT) --output data/runs/sno_k0_20 --epochs 150
 
 eem-manual: docker-up
 	bash scripts/docker.sh compose exec -T dolfinx-complex python3 -m eem.manual.figures

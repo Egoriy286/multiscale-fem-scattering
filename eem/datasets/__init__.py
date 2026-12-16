@@ -2,10 +2,10 @@
 
 Пайплайн (внутри контейнера ``dolfinx-complex``)::
 
-    python3 -m eem.datasets plan     --output data/scattering_100x8
-    python3 -m eem.datasets generate --output data/scattering_100x8
-    python3 -m eem.datasets inspect  --output data/scattering_100x8
-    python3 -m eem.datasets multiscale --output data/scattering_100x8 \
+    python3 -m eem.datasets plan     --output data/scattering_k0_20
+    python3 -m eem.datasets generate --output data/scattering_k0_20
+    python3 -m eem.datasets inspect  --output data/scattering_k0_20
+    python3 -m eem.datasets multiscale --output data/scattering_k0_20 \
         --n-coarse 10 --modes 16 --basis-type 2
 
 Импорт пакета не запускает Gmsh/DOLFINx: тяжёлые зависимости подключаются

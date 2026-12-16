@@ -240,6 +240,10 @@ class PODOperator:
         theta = np.atleast_1d(np.asarray(theta, dtype=np.float64)).reshape(-1)
         if len(theta) == 1 and len(k) > 1:
             theta = np.repeat(theta, len(k))
+        if not (np.all(np.isfinite(k)) and np.all(np.isfinite(theta))):
+            raise ValueError("k and theta must be finite")
+        if np.any((k < 0) | (k > 20)):
+            raise ValueError("k must be in [0, 20]")
         if len(k) != len(theta):
             raise ValueError("k и theta должны иметь одинаковую длину")
         columns = [((k - self.normalizer["k_mean"]) / self.normalizer["k_std"]).reshape(-1, 1),
@@ -330,7 +334,12 @@ class PODOperator:
 
     def predict(self, k, theta, material=None) -> np.ndarray:
         """Поля ``u_s`` на узлах сетки ``(n, nodes)``: ``mean + Φ c``."""
-        return self.basis.decode(self.coefficients(k, theta, material))
+        fields = self.basis.decode(self.coefficients(k, theta, material))
+        k = np.atleast_1d(np.asarray(k, dtype=np.float64)).reshape(-1)
+        zero = k == 0
+        if np.any(zero):
+            fields[zero] = 0.0
+        return fields
 
     __call__ = predict
 
@@ -338,9 +347,7 @@ class PODOperator:
         """Поля на декартовой сетке запросов: ``(len(k), len(theta), nodes)``."""
         ks = np.atleast_1d(np.asarray(k, dtype=np.float64)).reshape(-1)
         thetas = np.atleast_1d(np.asarray(theta, dtype=np.float64)).reshape(-1)
-        coefficients = self.coefficients(np.repeat(ks, len(thetas)), np.tile(thetas, len(ks)),
-                                         material)
-        fields = self.basis.decode(coefficients)
+        fields = self.predict(np.repeat(ks, len(thetas)), np.tile(thetas, len(ks)), material)
         return fields.reshape(len(ks), len(thetas), -1)
 
     def predict_dataset(self, dataset, indices=None, *, block: int = 64) -> np.ndarray:
@@ -485,8 +492,8 @@ def _prepare(operator: PODOperator, dataset, indices: np.ndarray) -> dict:
         "features": torch.from_numpy(np.ascontiguousarray(features, dtype=np.float32)),
         "coefficients": torch.from_numpy(np.ascontiguousarray(
             np.stack([coefficients.real, coefficients.imag], axis=-1), dtype=np.float32)),
-        "residual": torch.from_numpy(np.maximum(residual, 1e-30).astype(np.float64)),
-        "norm": torch.from_numpy(np.maximum(norms, 1e-30).astype(np.float64)),
+        "residual": torch.from_numpy(residual.astype(np.float64)),
+        "norm": torch.from_numpy(norms.astype(np.float64)),
     }
 
 
@@ -496,7 +503,8 @@ def relative_loss(error: torch.Tensor, residual: torch.Tensor, norm: torch.Tenso
     squared = (error + residual).clamp_min(0.0)
     numerator = squared / torch.sqrt(squared.clamp_min(epsilon))
     denominator = torch.sqrt(norm.clamp_min(epsilon))
-    return (numerator / denominator).mean()
+    ratio = torch.where(norm > 0, numerator / denominator, torch.zeros_like(numerator))
+    return ratio.mean()
 
 
 def _train(network: nn.Module, batches: dict, config: OperatorConfig, device: str,
