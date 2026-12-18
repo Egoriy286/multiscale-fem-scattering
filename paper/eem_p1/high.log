@@ -1,0 +1,6 @@
+0.04 32 18905
+6 {'problems': 0, 'solves': 4, 'factorizations': 1, 'max_residual': 2.3973048900584746e-14}
+20 {'problems': 0, 'solves': 8, 'factorizations': 2, 'max_residual': 2.3973048900584746e-14}
+0.02 32 54252
+6 {'problems': 0, 'solves': 4, 'factorizations': 1, 'max_residual': 4.3140566306731705e-14}
+20 {'problems': 0, 'solves': 8, 'factorizations': 2, 'max_residual': 4.3140566306731705e-14}

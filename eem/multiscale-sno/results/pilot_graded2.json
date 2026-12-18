@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "created_utc": "2026-12-17T08:58+09:00",
+  "mesh": "graded_2 (472599 nodes)",
+  "metric": "relative complex consistent P1 mass L2 vs highk CG3 support labels, %",
+  "test_200": {
+    "mean_pct": 3.8743876629764653,
+    "median_pct": 2.3800220897091093,
+    "p95_pct": 10.294734380232146,
+    "max_pct": 46.52461035252785,
+    "seconds_per_field": 6.054910397234935,
+    "total_minutes": 20.183034657449785
+  },
+  "by_band": {
+    "low": {
+      "n": 20,
+      "mean_pct": 0.19854414651819174,
+      "median_pct": 0.1900292779159168,
+      "p95_pct": 0.3262949636568812
+    },
+    "mid": {
+      "n": 60,
+      "mean_pct": 0.6295661502245296,
+      "median_pct": 0.5572417394360648,
+      "p95_pct": 1.3264900334681324
+    },
+    "high": {
+      "n": 200,
+      "mean_pct": 3.8743876629764653,
+      "median_pct": 2.3800220897091093,
+      "p95_pct": 10.294734380232146
+    }
+  }
+}

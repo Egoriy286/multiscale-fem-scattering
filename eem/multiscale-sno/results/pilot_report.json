@@ -1,0 +1,122 @@
+{
+  "schema_version": 1,
+  "created_utc": "2026-12-17T09:23+09:00",
+  "plan": "NEXT_PLAN.md раздел 4 (этап 0 — пилот)",
+  "base_commit": "4c26e3 (multiscale-sno)",
+  "question": "Можно ли получить eem-метки нужной точности разумной ценой, без highk-меток и highk-POD?",
+  "candidate": "eem P1 HelmholtzSolver (gmsh backend) на material 'notebook', theta=0, support-сетка graded_1 (122137 узлов, h_incl=0.0025)",
+  "control_frequencies": [
+    0.05,
+    1.0,
+    2.0,
+    6.0,
+    10.0,
+    15.0,
+    20.0
+  ],
+  "mesh_convergence": {
+    "graded_0_nodes": 33406,
+    "graded_1_nodes": 122137,
+    "graded_2_nodes": 472599,
+    "eem_P1_1_vs_2_injection_relL2_pct": {
+      "k6": 2.06,
+      "k10": 4.06,
+      "k15": 14.8,
+      "k20": 17.65
+    },
+    "note": "nodal injection fine->coarse; не quadrature-честная норма; занижает ошибку, но порядок сходимости виден"
+  },
+  "eem_label_vs_highk_CG3_on_support_pct": {
+    "metric": "relative complex consistent P1 mass L2, %, per test query (200 test, theta=0)",
+    "mean_over_200_test": 13.33,
+    "median": 6.82,
+    "p95": 37.76,
+    "max": 234.66,
+    "by_band": {
+      "low_[0,2]_n20": {
+        "mean": 0.06,
+        "median": 0.05,
+        "p95": 0.12
+      },
+      "mid_[0,6]_n60": {
+        "mean": 1.16,
+        "median": 0.4,
+        "p95": 4.62
+      },
+      "high_[0,20]_n200": {
+        "mean": 13.33,
+        "median": 6.82,
+        "p95": 37.76
+      }
+    },
+    "selected_queries": {
+      "k6.02": {
+        "g1": 0.68,
+        "g2_inj": 1.04
+      },
+      "k10.00": {
+        "g1": 3.2,
+        "g2_inj": 1.83
+      },
+      "k14.98": {
+        "g1": 19.1,
+        "g2_inj": 5.16
+      },
+      "k20": {
+        "g1": 21.9,
+        "g2_inj": 6.55
+      }
+    }
+  },
+  "cost": {
+    "seconds_per_field_g1": 0.97,
+    "fields_2400_est_minutes": 39.0,
+    "fields_2000_train_est_minutes": 32.5,
+    "ram_2400_fields_g1_est_GB": 4.5,
+    "g2_nodes_472599_est_GB": 17.4,
+    "g2_time_factor": "~4x, не измерялось полностью"
+  },
+  "POD_floor": "НЕ измерено в пилоте (нужны train-only поля eem на 2000 train и svd_fit)",
+  "decision_G0": "[0,2] GO (g1 0.06%, g2 0.20% < пол 1.18%); [0,6] УСЛОВНО (g2 0.63% mean, p95 1.33% vs пол 0.43%); [0,20] NO-GO (g2 3.87% mean, p95 10.3% vs пол 0.21%). P1 не проходит порог на доступных сетках.",
+  "next_step_recommendation": "Повторить пилот на graded_2 (P1) для контрольных частот, замерить POD-пол ранга 192 на train; если пол >1% на [0,6] — зафиксировать 'внешний highk benchmark' и вернуться к плану литературы; не подменять метки",
+  "graded_2": {
+    "mesh": "graded_2 (472599 nodes)",
+    "test_200": {
+      "mean_pct": 3.8743876629764653,
+      "median_pct": 2.3800220897091093,
+      "p95_pct": 10.294734380232146,
+      "max_pct": 46.52461035252785,
+      "seconds_per_field": 6.054910397234935,
+      "total_minutes": 20.183034657449785
+    },
+    "by_band": {
+      "low": {
+        "n": 20,
+        "mean_pct": 0.19854414651819174,
+        "median_pct": 0.1900292779159168,
+        "p95_pct": 0.3262949636568812
+      },
+      "mid": {
+        "n": 60,
+        "mean_pct": 0.6295661502245296,
+        "median_pct": 0.5572417394360648,
+        "p95_pct": 1.3264900334681324
+      },
+      "high": {
+        "n": 200,
+        "mean_pct": 3.8743876629764653,
+        "median_pct": 2.3800220897091093,
+        "p95_pct": 10.294734380232146
+      }
+    },
+    "cost": {
+      "seconds_per_field": 6.054910397234935,
+      "total_minutes": 20.183034657449785
+    },
+    "pod_energy_12_fields": {
+      "rank_for_99pct": 10,
+      "note": "нижняя граница ранга, не пол"
+    }
+  },
+  "recommendation": "Зафиксировать eem-P1 метки для [0,6] с оговоркой; НЕ подменять highk-метки на [0,20]. Полный протокол ранга 192 остаётся на внешнем highk benchmark; P2-метки — отдельный пилот."
+}
