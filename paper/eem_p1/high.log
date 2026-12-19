@@ -4,3 +4,12 @@
 0.02 32 54252
 6 {'problems': 0, 'solves': 4, 'factorizations': 1, 'max_residual': 4.3140566306731705e-14}
 20 {'problems': 0, 'solves': 8, 'factorizations': 2, 'max_residual': 4.3140566306731705e-14}
+0.01 64 209743
+6 {'problems': 0, 'solves': 4, 'factorizations': 1, 'max_residual': 1.533027308895258e-13}
+20 {'problems': 0, 'solves': 8, 'factorizations': 2, 'max_residual': 1.533027308895258e-13}
+0.008 96 345046
+6 {'problems': 0, 'solves': 4, 'factorizations': 1, 'max_residual': 2.6387559740476977e-13}
+20 {'problems': 0, 'solves': 8, 'factorizations': 2, 'max_residual': 2.6387559740476977e-13}
+0.006 128 617705
+6 {'problems': 0, 'solves': 4, 'factorizations': 1, 'max_residual': 4.443687152523166e-13}
+20 {'problems': 0, 'solves': 8, 'factorizations': 2, 'max_residual': 4.443687152523166e-13}

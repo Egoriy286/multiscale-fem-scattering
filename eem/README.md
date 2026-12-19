@@ -384,3 +384,44 @@ dataset.relative_l2(dataset.u_scat, prediction)            # согласова�
   в `variable` — своя среда на каждую группу.
 
 См. также: [Многомасштабный SNO — multiscale-sno](multiscale-sno/README.md)
+
+## Коэффициентные SVD-SNO и Multiscale SVD-SNO
+
+Обе модели используют раздельные базисы Re и Im в согласованной массе.
+У обычной модели одна ветвь GELU, у многомасштабной восемь синусных ветвей.
+Для сравнения на одинаковом разбиении подготовьте базис один раз.
+
+```python
+from eem.models import SVDSNOStudy, PODOperator, load_sample_study
+from experiments.multiscale_sample_study.dataset import load_dataset, training_view
+
+root = "experiments/multiscale_sample_study"
+data = load_dataset(root + "/data")
+study = SVDSNOStudy.prepare(training_view(data, 1000), rank=20)
+single = study.fit(multiscale=False, seed=11)
+multi = study.fit(multiscale=True, seed=11)
+multi.save("data/runs/my_ms_svd")
+field = PODOperator.load("data/runs/my_ms_svd", device="cpu")(2., 0.)
+
+# Загрузка исходной модели с комплексным POD из сохранённых весов
+legacy = load_sample_study(root, 1000, multiscale=True, seed=11)
+```
+
+Модели на 53 246 узлах обучены только при θ=0 и k от 0,1 до 4.
+Полное воспроизведение из корня проекта требует локальных данных и весов
+исходного эксперимента. Скрипты записывают модели в data/runs/svd_sno_study.
+Первому скрипту можно передать размеры выборок, второму верхние границы K.
+
+```bash
+export PYTHONPATH=.
+python eem/multiscale-sno/split_study.py
+python eem/multiscale-sno/split_bands.py
+python eem/multiscale-sno/replay_sample.py
+python eem/multiscale-sno/split_report.py
+python -m unittest eem.tests.test_svd_sno
+```
+
+Средние по трём инициализациям при N=1000 составили 41,18% и 5,26%
+для одной и восьми ветвей. В исходной серии с комплексным POD получены
+33,37% и 3,62%. Число ветвей и активация изменены одновременно.
+На трёх наборах с восемью направлениями преимущество не повторилось.

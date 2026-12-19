@@ -28,5 +28,7 @@ from __future__ import annotations
 from .emd import (Decoder, Encoder, EncoderModelDecoder, OperatorConfig, OperatorGeometry,
                   PODOperator, load_geometry, relative_loss, train_operator)
 
-__all__ = ["Decoder", "Encoder", "EncoderModelDecoder", "OperatorConfig", "OperatorGeometry",
+from .svd_sno import SVDSNOStudy, load_sample_study
+
+__all__ = ["SVDSNOStudy", "load_sample_study", "Decoder", "Encoder", "EncoderModelDecoder", "OperatorConfig", "OperatorGeometry",
            "PODOperator", "load_geometry", "relative_loss", "train_operator"]

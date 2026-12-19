@@ -1,0 +1,16 @@
+{
+  "n_coarse": 20,
+  "h": 0.02,
+  "reference": false,
+  "effective_h": 0.02,
+  "geo_sha256": "e79c6c8646207b701910de19f7eabf2d7a8dd8497342f63ce17fa4e136090d91",
+  "generator_sha256": "61ff16130fbefa6d0c54e20928ecf0831ed4f55e04fd51b2acc4acb082c15a8c",
+  "gmsh_version": "4.15.2",
+  "material_areas": {
+    "1": 15.713486749992517,
+    "2": 0.0037699111843077573,
+    "3": 0.1256637061435918,
+    "4": 0.15707963267948968
+  },
+  "msh_sha256": "dfe778fcc1ffb43d9ae17a25965804af25f29aa6f0334fe59dd6cec4d978cb47"
+}

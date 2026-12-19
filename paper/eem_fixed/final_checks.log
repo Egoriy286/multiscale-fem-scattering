@@ -1,0 +1,19 @@
+P1 3600 2.0353534568885125e-13
+pod6 rank 48 projection 8.91665044366991e-05 9.958968989624702e-05 7.56474031465116e-05
+replay 6 pod validation 0.0
+replay 6 pod test 0.0
+svd6 rank 48 projection 0.6299759479559947 0.6471091393518994 0.6282120409387236
+replay 6 svd validation 0.0
+replay 6 svd test 0.0
+replay 6 fno validation 0.0
+replay 6 fno test 0.0
+pod20 rank 160 projection 1.1263426119452595 1.4762790413755387 1.345757134036225
+replay 20 pod validation 0.0
+replay 20 pod test 0.0
+svd20 rank 160 projection 5.441337892585595 5.975994989998547 6.103651633419717
+replay 20 svd validation 0.0
+replay 20 svd test 0.0
+replay 20 fno validation 0.0
+replay 20 fno test 0.0
+reference check 6 617705 5.551377623000393
+reference check 20 617705 90.09626615404346
