@@ -20,7 +20,7 @@ from eem.fem.solver import HelmholtzSolver
 
 ROOT = Path(__file__).resolve().parents[2]
 OLD = ROOT / "experiments/multiscale_sample_study/data"
-OUT = ROOT / "data/fixed_study"
+OUT = ROOT / "data/fixed_study_v2"
 BANDS = (
     ("low", 0.1, 4.0, (1000, 100, 100)),
     ("middle", 4.0, 6.0, (500, 50, 50)),
@@ -135,6 +135,9 @@ def init():
     if distance.max() >= 1e-10 or len(np.unique(order)) != mesh.ndofs:
         raise ValueError("Reference geometry and FEM mesh do not have a bijective node map")
 
+    source_config = json.loads((OLD / "config.json").read_text())
+    if not np.isclose(float(source_config.get("h", np.nan)), 0.02):
+        raise ValueError("The audited low-band source mesh is not h=0.02")
     recipe = {
         "schema_version": 2,
         "experiment": "fixed_medium_frequency_sweep",
@@ -152,6 +155,11 @@ def init():
                  "ndofs": ndofs, "triangles": int(mesh.ncells),
                  "quadrature_order": 8, "sha256": _sha256(mesh_path)},
         "low_band_labels": "reused from independently audited multiscale_sample_study",
+        "source_sha256": {
+            name: _sha256(OLD / name)
+            for name in ("config.json", "etal.msh", "reference_problem.npz",
+                         "samples.npz", "u_scat.npy")
+        },
         "new_middle_and_high_labels": True,
     }
     config_path = OUT / "config.json"
