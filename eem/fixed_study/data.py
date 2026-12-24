@@ -82,7 +82,7 @@ def manifest() -> dict[str, np.ndarray]:
 
     k = np.concatenate(frequencies)
     split = np.concatenate(splits)
-    band_id = np.concatenate(band_ids)
+    band_ids_all = np.concatenate(band_ids)
     if len(k) != 3600 or len(np.unique(k)) != len(k):
         raise ValueError("Frequency plan must contain 3600 unique samples")
     if not np.all((k[:1200] >= 0.1) & (k[:1200] <= 4.0)):
@@ -91,13 +91,13 @@ def manifest() -> dict[str, np.ndarray]:
         raise ValueError("Invalid middle-band frequency assignment")
     if not np.all((k[1800:] > 6.0) & (k[1800:] <= 20.0)):
         raise ValueError("Invalid high-band frequency assignment")
-    for band_id, (_name, _lo, _hi, counts) in enumerate(BANDS):
-        if not np.array_equal(np.bincount(splits[band_id], minlength=3), counts):
-            raise ValueError(f"Incorrect split sizes for {BANDS[band_id][0]}")
+    for index_band, (_name, _lo, _hi, counts) in enumerate(BANDS):
+        if not np.array_equal(np.bincount(splits[index_band], minlength=3), counts):
+            raise ValueError(f"Incorrect split sizes for {BANDS[index_band][0]}")
     return {
         "k": k,
         "split": split,
-        "band_id": band_id,
+        "band_id": band_ids_all,
         "theta": np.zeros(len(k), dtype=np.float64),
         "medium_id": np.zeros(len(k), dtype=np.int32),
         "frequency_id": np.arange(len(k), dtype=np.int32),
@@ -259,13 +259,14 @@ def finalize():
     residual = np.load(OUT / "residual.npy", mmap_mode="r", allow_pickle=False)
     if fields.shape != (len(q["k"]), mesh.ndofs):
         raise ValueError("Field matrix shape does not match generated mesh")
-    if not np.isfinite(fields).all():
-        raise RuntimeError("Dataset generation is incomplete or contains nonfinite fields")
+    for start in range(0, len(fields), 32):
+        if not np.isfinite(fields[start:start + 32]).all():
+            raise RuntimeError(f"Dataset contains nonfinite fields in rows {start}:{start + 32}")
     if not np.isfinite(residual[1200:]).all() or np.max(residual[1200:]) >= 1e-8:
         raise RuntimeError("New FEM labels failed the residual audit")
     rows = []
-    for band_id, (name, lo, hi, counts) in enumerate(BANDS):
-        mask = q["band_id"] == band_id
+    for index_band, (name, lo, hi, counts) in enumerate(BANDS):
+        mask = q["band_id"] == index_band
         split_counts = np.bincount(q["split"][mask], minlength=3)
         if not np.array_equal(split_counts, counts):
             raise RuntimeError(f"Incorrect {name} split counts: {split_counts.tolist()}")
