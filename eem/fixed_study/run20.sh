@@ -1,10 +1,10 @@
 #!/bin/bash
 set -eu
-D=data/fixed_study
+D=data/fixed_study_v2
 py=.venv/bin/python
 "$py" - <<'PY'
 import numpy as np,time
-r=np.load('data/fixed_study/residual.npy',mmap_mode='r')
+r=np.load('data/fixed_study_v2/residual.npy',mmap_mode='r')
 for _ in range(240):
     if np.isfinite(r[1200:]).all(): break
     time.sleep(5)
