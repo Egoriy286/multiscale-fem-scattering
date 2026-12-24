@@ -92,9 +92,6 @@ def manifest() -> dict[str, np.ndarray]:
     if not np.all((k[1800:] > 6.0) & (k[1800:] <= 20.0)):
         raise ValueError("Invalid high-band frequency assignment")
     for band_id, (_name, _lo, _hi, counts) in enumerate(BANDS):
-        mask = band_id == band_ids[band_id] if False else (band_id == band_ids[band_id])
-        del mask
-        rows = band_ids[band_id]
         if not np.array_equal(np.bincount(splits[band_id], minlength=3), counts):
             raise ValueError(f"Incorrect split sizes for {BANDS[band_id][0]}")
     return {
@@ -133,10 +130,10 @@ def init():
     mesh_path = OLD / "etal.msh"
     mesh = load_mesh(mesh_path, quadrature_order=8)
     ndofs = int(mesh.ndofs)
-    if not np.array_equal(mesh.coordinates, geometry()[0]):
-        raise ValueError("Source mesh node ordering differs from reference geometry")
-    if len(mesh.triangles) != len(geometry()[1]):
-        raise ValueError("Source mesh triangle count differs from reference geometry")
+    old_xy, _old_triangles = geometry()
+    distance, order = cKDTree(mesh.coordinates).query(old_xy)
+    if distance.max() >= 1e-10 or len(np.unique(order)) != mesh.ndofs:
+        raise ValueError("Reference geometry and FEM mesh do not have a bijective node map")
 
     recipe = {
         "schema_version": 2,
@@ -201,15 +198,6 @@ def init():
     elif np.load(residual_path, allow_pickle=False).shape != (len(q["k"]),):
         raise ValueError("Existing residual.npy has an invalid shape")
 
-    completed_path = OUT / "completed.npy"
-    if not completed_path.exists():
-        completed = np.zeros(len(q["k"]), dtype=bool)
-        completed[:1200] = True
-        np.save(completed_path, completed)
-    else:
-        completed = np.load(completed_path, allow_pickle=False)
-        if completed.shape != (len(q["k"]),) or completed.dtype != bool:
-            raise ValueError("Existing completed.npy has an invalid shape or dtype")
     print(f"Dataset plan: {len(q['k'])} fields; P1 nodes={ndofs}; triangles={mesh.ncells}")
     for band_id, (name, lo, hi, counts) in enumerate(BANDS):
         print(f"{name:>6s} ({lo:g},{hi:g}]: train/val/test={counts}, total={sum(counts)}")
@@ -229,12 +217,11 @@ def solve(worker: int, workers: int):
         raise ValueError("Reference geometry and FEM mesh do not have a bijective node map")
     fields = np.load(OUT / "fields.npy", mmap_mode="r+", allow_pickle=False)
     residual = np.load(OUT / "residual.npy", mmap_mode="r+", allow_pickle=False)
-    completed = np.load(OUT / "completed.npy", allow_pickle=False)
     if fields.shape != (len(q["k"]), mesh.ndofs):
         raise ValueError("Run init before solve; field array does not match current mesh")
     for index in range(1200 + worker, len(q["k"]), workers):
-        if completed[index]:
-            if not np.isfinite(fields[index]).all() or not np.isfinite(residual[index]):
+        if np.isfinite(residual[index]):
+            if not np.isfinite(fields[index]).all():
                 raise ValueError(f"Committed row {index} is incomplete")
             continue
         k = float(q["k"][index])
@@ -249,13 +236,11 @@ def solve(worker: int, workers: int):
         residual[index] = rel
         fields.flush()
         residual.flush()
-        completed[index] = True
-        np.save(OUT / f"completed_worker{worker}.npy", np.array([index], dtype=np.int64))
         if (index - 1200 - worker) % (25 * workers) == 0:
             print(f"worker {worker}: row={index}, k={k:.8g}, residual={rel:.3e}", flush=True)
     fields.flush()
     residual.flush()
-    np.save(OUT / f"worker{worker}_done.npy", np.array([True]))
+
 
 
 def finalize():
@@ -264,10 +249,9 @@ def finalize():
     mesh = load_mesh(OLD / "etal.msh", quadrature_order=8)
     fields = np.load(OUT / "fields.npy", mmap_mode="r", allow_pickle=False)
     residual = np.load(OUT / "residual.npy", mmap_mode="r", allow_pickle=False)
-    completed = np.load(OUT / "completed.npy", allow_pickle=False)
     if fields.shape != (len(q["k"]), mesh.ndofs):
         raise ValueError("Field matrix shape does not match generated mesh")
-    if not completed.all() or not np.isfinite(fields).all():
+    if not np.isfinite(fields).all():
         raise RuntimeError("Dataset generation is incomplete or contains nonfinite fields")
     if not np.isfinite(residual[1200:]).all() or np.max(residual[1200:]) >= 1e-8:
         raise RuntimeError("New FEM labels failed the residual audit")
@@ -281,7 +265,7 @@ def finalize():
                      "k_max": float(q["k"][mask].max()), "train": int(counts[0]),
                      "validation": int(counts[1]), "test": int(counts[2]),
                      "total": int(sum(counts))})
-    files = ("config.json", "samples.npz", "fields.npy", "residual.npy", "completed.npy")
+    files = ("config.json", "samples.npz", "fields.npy", "residual.npy")
     info = {
         "schema_version": 2, "complete": True, "samples": len(q["k"]),
         "nodes": int(mesh.ndofs), "triangles": int(mesh.ncells), "mesh_h": 0.02,
@@ -308,8 +292,8 @@ def dataset(K):
         raise RuntimeError("K=6 dataset must contain 1800 samples")
     if K == 20 and len(ids) != 3600:
         raise RuntimeError("K=20 dataset must contain 3600 samples")
-    completed = np.load(OUT / "completed.npy", allow_pickle=False)
-    if not completed[ids].all():
+    residual = np.load(OUT / "residual.npy", mmap_mode="r", allow_pickle=False)
+    if not np.isfinite(residual[ids]).all():
         raise RuntimeError(f"FEM labels incomplete for K={K}")
     fields = np.load(OUT / "fields.npy", mmap_mode="r", allow_pickle=False)
     return (
