@@ -1,0 +1,134 @@
+When the upper bound increases from 6 to 20, the number of retained modes is increased from 48 to 160. In the first series, 48 complex POD modes correspond to numerically distinguishable eigenvalues at the threshold $N\varepsilon\lambda_1$, where $\varepsilon$ is the machine precision of double arithmetic. For the second series, rank 160 is chosen proportionally to the range extension. In both ranges, the multiscale model uses a complex POD basis, while the separate real basis is used in the single-branch SVD-SNO model.
+
+\pic{.95}{ranks}{Mean relative error of the orthogonal projection of the multiscale model on validation frequencies. Rank 20 and the rank used for training in this series are marked}
+Figure~\ref{fig:ranks} shows how rank limits the accuracy of the field representation. As rank increases, the orthogonal projection error decreases for both bases. At the same number of modes, complex POD gives a substantially smaller truncation error than separate real SVD bases. Validation solutions were projected onto bases constructed from training fields. Table~\ref{tab:projection} summarizes projection errors on validation and test frequencies.
+
+\begin{table}[!htb]\centering
+\caption{Mean orthogonal projection error on validation and test frequencies, \%}\label{tab:projection}
+\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{llrr}\hline
+$K$ & Method (rank) & Validation & Test\\\hline
+6 & MS-POD-SNO (20) & 4.18 & 4.04\\
+6 & MS-POD-SNO (48) & 0.0001 & 0.0001\\
+6 & SVD-SNO (20) & 19.16 & 18.65\\
+6 & SVD-SNO (48) & 0.65 & 0.63\\
+6 & FNO, $40\times40$ grid & 7.89 & 7.84\\\hline
+20 & MS-POD-SNO (20) & 37.41 & 37.22\\
+20 & MS-POD-SNO (160) & 1.48 & 1.35\\
+20 & SVD-SNO (20) & 51.62 & 51.45\\
+20 & SVD-SNO (160) & 5.98 & 6.10\\
+20 & FNO, $40\times40$ grid & 18.95 & 19.06\\\hline
+\end{tabular}
+\end{table}
+
+For the FNO regular grid, a similar estimate follows from the best approximation problem $\min_z\|Tz-U\|_M$, which reduces to solving $(T^TMT)z=T^TMU$. These values depend on the regular grid resolution and transfer method. With the same number $2r$ of real coefficients, separate real SVD bases give a larger truncation error than complex POD, especially at $K=20$ (Table~\ref{tab:projection}).
+
+Table~\ref{tab:accuracy} gives mean and median prediction errors. The 95th percentile and maximum are also reported to characterize the spread of individual errors. The projection column characterizes the representation of the reference field with known optimal coefficients. All other columns use predictions without access to test solutions.
+\begin{table}[!htb]\centering
+\caption{Relative errors at test frequencies, \%}\label{tab:accuracy}
+\small\setlength{\tabcolsep}{3pt}
+\begin{tabular}{clrrrrr}\hline
+$K$ & Method & Projection & Mean & Median & 95th percentile & Maximum\\\hline
+6 & MS-POD-SNO & 0.0001 & 2.97 & 0.92 & 16.08 & 24.04\\
+6 & SVD-SNO & 0.63 & 53.95 & 56.17 & 86.51 & 93.21\\
+6 & FNO & 7.84 & 39.11 & 39.31 & 75.34 & 90.76\\\hline
+20 & MS-POD-SNO & 1.35 & 8.30 & 1.76 & 40.01 & 88.79\\
+20 & SVD-SNO & 6.10 & 45.26 & 46.60 & 77.53 & 93.01\\
+20 & FNO & 19.06 & 57.27 & 61.80 & 87.14 & 100.08\\\hline
+\end{tabular}
+\end{table}
+\pic{1}{profiles}{Errors of the multiscale model and FNO at individual test frequencies (top) and mean validation error during training (bottom). The vertical axis is logarithmic}
+For $K=6$, the mean error of the multiscale model is $2.97\%$ and the median is $0.92\%$; the variation across frequencies is visible in Fig.~\ref{fig:profiles}. The single-branch SVD-SNO and FNO have substantially larger errors (Table~\ref{tab:accuracy}). In the wider range, the single-branch model is more accurate than FNO on average but less accurate than the multiscale model. This difference should be interpreted in light of the use of GELU in the single-branch model and eight sine branches in the multiscale model.
+
+At $K=20$, the multiscale model has a strongly skewed error distribution. The median is substantially below the mean, and the 95th percentile reaches $40.01\%$. The mean therefore does not guarantee comparable accuracy at each frequency. The medians and 95th percentiles for SVD-SNO and FNO are higher (Table~\ref{tab:accuracy}).
+
+As noted at the beginning of Section 3, the $K=20$ test set is split equally between $[0.1;6]$ and $(6;20]$ (150 frequencies each), while the $K=6$ test set lies entirely in $[0.1;6]$. Table~\ref{tab:bands} reports the errors for the two halves of the $K=20$ test set and for the full $K=6$ test set. The two models are compared on the same frequencies in $[0.1;6]$. At $K=20$, all three methods give a smaller mean error on $[0.1;6]$ than on $(6;20]$. The increase is smaller for the multiscale model, although its 95th percentile in the upper subrange reaches $68.30\%$, so some high frequencies remain difficult for it.
+
+\begin{table}[!htb]\centering
+\caption{Error distributions at test frequencies for the two halves of the $K=20$ test set and the full $K=6$ test set, \%}\label{tab:bands}
+\small\setlength{\tabcolsep}{3pt}
+\begin{tabular}{llrrrrr}\hline
+Model, test interval & Method & $N_{\rm test}$ & Mean & Median & 95th percentile & Maximum\\\hline
+$K=6$, $[0.1;6]$ & MS-POD-SNO & 150 & 2.97 & 0.92 & 16.08 & 24.04\\
+$K=6$, $[0.1;6]$ & SVD-SNO & 150 & 53.95 & 56.17 & 86.51 & 93.21\\
+$K=6$, $[0.1;6]$ & FNO & 150 & 39.11 & 39.31 & 75.34 & 90.76\\\hline
+$K=20$, $[0.1;6]$ & MS-POD-SNO & 150 & 3.98 & 0.92 & 21.22 & 30.71\\
+$K=20$, $[0.1;6]$ & SVD-SNO & 150 & 37.09 & 35.85 & 74.81 & 93.01\\
+$K=20$, $[0.1;6]$ & FNO & 150 & 40.99 & 37.85 & 75.84 & 89.37\\\hline
+$K=20$, $(6;20]$ & MS-POD-SNO & 150 & 12.62 & 2.47 & 68.30 & 88.79\\
+$K=20$, $(6;20]$ & SVD-SNO & 150 & 53.44 & 49.24 & 78.62 & 91.60\\
+$K=20$, $(6;20]$ & FNO & 150 & 73.56 & 75.64 & 94.02 & 100.08\\\hline
+\end{tabular}
+\end{table}
+
+\pic{.94}{fields}{Real part of the scattered field of the multiscale model and FNO at the highest test frequency of each series. Each row uses a common nonlinear scale with an inverse hyperbolic sine transformation}
+Figure~\ref{fig:fields} shows the fields at the test frequencies closest to the upper bounds of the ranges. The numerical errors at these frequencies are given in Table~\ref{tab:boundary}. The figure shows the real part of the field, while both components enter the error calculation.
+
+\begin{table}[!htb]\centering
+\caption{Error at the highest test frequency of each range, \%}\label{tab:boundary}
+\begin{tabular}{lrrrr}\hline
+$K$ & $k$ & MS-POD-SNO & SVD-SNO & FNO\\\hline
+6 & 5.990 & 3.57 & 44.28 & 37.58\\
+20 & 19.939 & 26.37 & 70.79 & 79.77\\\hline
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:time} collects training and prediction times; data preparation is not included and is described separately. Training includes 100 epochs and weight selection on the validation set; the same number of epochs and the same batch size are used for all models. Prediction was measured on the test set (150 fields for $K=6$ and 300 fields for $K=20$) in single-thread mode; it includes the forward pass of the network and decoding of the field to $P_1$ nodes, and for FNO also bilinear interpolation from the regular grid. File reading and input feature construction are not included. Training times refer to one run and are approximate.
+
+\begin{table}[!htb]\centering
+\caption{Training and prediction times}\label{tab:time}
+\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{clrrr}\hline
+$K$ & Method & Training, s & Test, s & ms/field\\\hline
+6 & MS-POD-SNO & 14.8 & 0.038 & 0.25\\
+6 & SVD-SNO & 26.0 & 0.044 & 0.29\\
+6 & FNO & 137.6 & 0.073 & 0.49\\\hline
+20 & MS-POD-SNO & 202.3 & 0.130 & 0.43\\
+20 & SVD-SNO & 252.6 & 0.280 & 0.93\\
+20 & FNO & 246.9 & 0.145 & 0.48\\\hline
+\end{tabular}
+\end{table}
+
+Data preparation consists of two parts. Generating 2400 new $P_1$ fields at frequencies from $(4;20]$ on six processes takes about $350$ s, i.e., approximately $6$ min; the 1200 previously computed fields from $[0.1;4]$ are not included in this time. Constructing POD and SVD bases and computing target coefficients for both ranges takes about $43$ s, including intermediate computations. The total preparation of the new data is approximately $6.5$ min (Table~\ref{tab:data_prep}). The times may vary with the number of threads and the computational configuration.
+
+\begin{table}[!htb]\centering
+\caption{Time for preparing the new data}\label{tab:data_prep}
+\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lr}\hline
+Stage & Time\\\hline
+Generation of 2400 new $P_1$ fields (6 processes) & about 350 s\\
+Construction of bases and target coefficients & about 43 s\\\hline
+Total (excluding 1200 previously computed fields) & about 6.5 min\\\hline
+\end{tabular}
+\end{table}
+
+Inside an inclusion the wavelength is $2\pi/(k\sqrt{n/\alpha})$; at $k=20$ it is $0.0444$, so the main mesh with $h=0.02$ has about two elements per wavelength. Comparison with the computation on $617\,705$ nodes ($h=0.006$) gives discrepancies of $5.55\%$ at $k=6$ and $90.10\%$ at $k=20$. In an independent mesh series $h=0.04>0.02>0.01>0.006$, the discrepancy relative to $h=0.006$ decreases markedly with refinement at $k=6$ and remains $76.38\%$ at $k=20$ even for $h=0.01$. High-frequency errors should therefore be interpreted in light of the mesh error of the reference.
+
+In Table~\ref{tab:activation}, errors are reported under the same training conditions. For MS-POD-SNO, sine activation is substantially more accurate, with $2.97\%$ versus $42.08\%$ at $K=6$ and $8.30\%$ versus $69.78\%$ at $K=20$. The branches contain no spectral convolutions. As in MscaleFNO~\cite{you2026mscale}, sine activation is applied together with input scaling $s_jx$ to create periodic features at different scales. GELU supplies a smooth nonlinearity without a frequency response, so the branches tend to yield similar transformations.
+
+The single-branch SVD-SNO and FNO behave differently. For SVD-SNO the difference between GELU and sin is several percentage points and changes sign from $K=6$ to $K=20$, with sine better at $K=6$ and GELU at $K=20$. Truncation of the separate SVD basis is already important and is noticeably larger than for complex POD. In FNO, changing activation alters mean error by only about one percentage point because spectral convolution is the main frequency mechanism and activation acts locally at spatial nodes. The sharp effect of GELU and sin in Table~\ref{tab:activation} thus concerns the multiscale coefficient architecture, where activation contributes to frequency features, and does not extend to architectures with spectral mixing.
+
+\begin{table}[!htb]\centering
+\caption{Effect of activation on test error, \%}\label{tab:activation}
+\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{clrrrr}\hline
+& & \multicolumn{2}{c}{GELU} & \multicolumn{2}{c}{sin}\\
+\cline{3-6}
+$K$ & Method & Mean & Median & Mean & Median\\\hline
+6 & MS-POD-SNO & 42.08 & 41.54 & 2.97 & 0.92\\
+6 & SVD-SNO & 53.95 & 56.17 & 49.09 & 49.88\\
+6 & FNO & 39.11 & 39.31 & 40.18 & 39.71\\\hline
+20 & MS-POD-SNO & 69.78 & 71.38 & 8.30 & 1.76\\
+20 & SVD-SNO & 45.26 & 46.60 & 53.61 & 54.39\\
+20 & FNO & 57.27 & 61.80 & 55.88 & 60.34\\\hline
+\end{tabular}
+\end{table}
+
+\par\medskip\section*{Conclusion}
+A numerical study of complex scattered-field approximation over wavenumber in a fixed heterogeneous medium was conducted. Separating orthogonal projection and coefficient prediction errors provides a useful diagnostic. At $K=20$, the MS-POD-SNO projection error is $1.35\%$, while the mean test prediction error is $8.30\%$. Increasing basis rank therefore solves only part of the problem. More accurate recovery of the dependence of coefficients on $k$ remains the main opportunity for improvement. As the range expands, the multiscale prediction error increases while the projection error remains substantially smaller.
+
+Numerical component results and comparisons with SVD-SNO and FNO indicate that the advantage of the full configuration is associated with the combination of multiscale branches, sine activation, and the complex POD basis. Removing branches or replacing sine with GELU sharply increases error, while replacing complex POD with separate SVD bases has little effect at $K=6$. Numerical component results are needed to attribute the advantage to an individual component. Changing activation has no critical effect for SVD-SNO and FNO. The effect is substantial for MS-POD-SNO, where sine participates in forming frequency features. The FNO comparison applies to the selected $40\times40$ grid and includes spatial interpolation error.
+
+The study is limited to a fixed medium, one incidence direction, and one run in the main series. Variability across random initializations and confidence intervals for the main tables were therefore not estimated. At $k=20$ the reference has substantial mesh error, with a discrepancy of $90.10\%$ against the calculation on $617\,705$ nodes. Absolute errors at high frequencies should be interpreted in light of discretization error.
+
+Future directions include constructing references and training on adaptive meshes with separate control of spatial approximation, applying GMsFEM and local subspaces to basis construction, and developing adaptive bases and universal operators transferable across media, incidence directions, and wavenumber ranges.
