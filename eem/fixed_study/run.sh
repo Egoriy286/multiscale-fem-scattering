@@ -2,7 +2,7 @@
 # Start in the repository root. Generated fields are reused; networks are retrained.
 set -eu
 py=${PYTHON:-.venv/bin/python}
-D=data/fixed_study
+D=data/fixed_study_v2
 "$py" -m eem.fixed_study.data
 pids=()
 for i in 0 1 2 3 4 5; do
@@ -10,6 +10,7 @@ for i in 0 1 2 3 4 5; do
     pids+=("$!")
 done
 for pid in "${pids[@]}"; do wait "$pid"; done
+"$py" -m eem.fixed_study.data finalize > "$D/dataset_info.json.log"
 device=$("$py" -c 'import torch; print("mps" if torch.backends.mps.is_available() else "cpu")')
 for K in 6 20; do
     "$py" -m eem.fixed_study.basis "$K" > "$D/basis$K.log" 2>&1
